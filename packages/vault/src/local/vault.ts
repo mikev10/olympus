@@ -701,8 +701,12 @@ function isStackFacts(value: unknown): boolean {
   if (keys.length !== 3 || keys[0] !== 'framework' || keys[1] !== 'testCommand' || keys[2] !== 'testDirectory') return false;
   const text = (v: unknown): boolean => v === null || (typeof v === 'string' && v !== '');
   const command = value.testCommand;
-  return text(value.framework) && text(value.testDirectory)
-    && (command === null || (Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === 'string')));
+  if (!text(value.framework) || !text(value.testDirectory)) return false;
+  if (command === null) return true;
+  if (!Array.isArray(command) || command.length === 0) return false;
+  // Iterated, so a hole in the list is a part that is not text, as every() would skip it; the first part names the program, so it is not empty.
+  for (const part of command as unknown[]) if (typeof part !== 'string') return false;
+  return command[0] !== '';
 }
 
 /** R19: a critic's result, whole: a binding result is of another family, and an unreadable one carries a finding (I5). */

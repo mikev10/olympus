@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AdmissionOutcome, RunOutcome, RunRequest } from '@olympus-ai/api';
-import type { RunId, RunState, TaskRequest } from '@olympus-ai/core';
+import type { RunId, RunState, TaskRequest, VaultRef } from '@olympus-ai/core';
 import type { AdmissionRecord, DraftFile, DraftLockRecord, DraftRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -123,7 +123,7 @@ export function refusedAs(outcome: AdmissionOutcome, what: string, code: string,
  */
 export async function recordedLike(
   vault: Vault, from: RunId, to: RunId,
-  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec']; readonly stackFactsAbsent?: true },
+  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec']; readonly stackFactsAbsent?: true; readonly storedStackFacts?: { readonly store: string; readonly value: unknown } },
 ): Promise<void> {
   const state = await vault.readRunState(from);
   const admission = await readRecord<AdmissionRecord>(vault, state.admission);
@@ -137,7 +137,8 @@ export async function recordedLike(
   // A record as one stored before R138 is written, holding no stack facts.
   const { stackFacts: _facts, ...unfacted } = record;
   const draft: DraftRecord = { ...(change.stackFactsAbsent === true ? unfacted : record), runId: to, files, sha256: draftDigest(files) };
-  const draftRef = await vault.recordDraft(draft);
+  // A record whose stack facts the Vault would refuse to write, put in the store as it is, under the hash of its bytes (R138).
+  const draftRef = change.storedStackFacts === undefined ? await vault.recordDraft(draft) : await storedAsIs(change.storedStackFacts.store, to, { ...draft, stackFacts: change.storedStackFacts.value });
   const extra = change.extraFile === undefined ? null : `.drafts/${to}/${change.extraFile}`;
   const locked = change.lockOmitsExtra === true ? files.filter((f) => f.path !== extra) : files;
   const lockRecord: DraftLockRecord = {
@@ -155,6 +156,16 @@ export async function recordedLike(
     drafts: { spec: { attempts: [{ ...attempt, draft: draftRef, sha256: draft.sha256, critic: null, baseRun: null }], locked: lockRef, parked: false } }, version: '0',
   };
   await vault.commitRunState(next, '0');
+}
+
+/** A draft record written into the filesystem Vault's store as the Vault lays an object out, bypassing its checks: its bytes, under the name they hash to. */
+async function storedAsIs(store: string, runId: RunId, record: unknown): Promise<VaultRef> {
+  const bytes = new TextEncoder().encode(JSON.stringify(record));
+  const ref = { runId, kind: 'draft', hash: sha256Of(bytes) } as VaultRef;
+  const dir = join(store, 'runs', runId, 'objects', 'draft');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${ref.hash}.json`), bytes);
+  return ref;
 }
 
 export const CARRIED_SPEC_IS_THE_APPROVED_BYTES: LocalAssertion = runtime({

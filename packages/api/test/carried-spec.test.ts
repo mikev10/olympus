@@ -145,6 +145,7 @@ describe('a carried spec, read from the earlier run (R74)', () => {
         ['stack facts missing a field', { framework: 'vitest', testCommand: null }],
         ['stack facts with a field of none', { ...DERIVED, extra: 1 }],
         ['an empty test command', { ...DERIVED, testCommand: [] }],
+        ['a test command naming no program', { ...DERIVED, testCommand: ['', 'run'] }],
         ['a test command that is not text', { ...DERIVED, testCommand: ['npx', 1] }],
         ['an empty framework', { ...DERIVED, framework: '' }],
       ] as const).map(([what, facts]) => [what, storeOf({ stackFacts: facts }), A, 'not-the-lock', /stack facts are not a framework, a test command and a test directory/] as const),

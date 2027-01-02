@@ -212,7 +212,8 @@ function stackFactsOf(value: unknown): StackFacts | undefined {
   if (testCommand === null) return { framework, testCommand: null, testDirectory };
   if (!Array.isArray(testCommand) || !testCommand.every((part): part is string => typeof part === 'string')) return undefined;
   const [first, ...rest] = testCommand;
-  return first === undefined ? undefined : { framework, testCommand: [first, ...rest], testDirectory };
+  // The first word names the program the command runs (gemini-4).
+  return first === undefined || first === '' ? undefined : { framework, testCommand: [first, ...rest], testDirectory };
 }
 
 /**
@@ -240,7 +241,9 @@ export function stackMovedProblems(facts: StackFacts, carried: CarriedRead): Req
  * R138: a fact the earlier base derived and the new base does not is a fact
  * the runtime would have written and now cannot, so the part still holds the
  * earlier base's value and nothing holds it to this one. Where neither base
- * derives it, nothing moved. A record stored before the runtime recorded what
+ * derives it, nothing the runtime can read has moved, and the drafter's value is
+ * admitted as it was approved: nothing here holds a fact the runtime cannot
+ * derive to the new base (codex-1, gemini-1). A record stored before the runtime recorded what
  * its base derived is admitted only where the new base derives all three, so
  * that the part's bytes alone decide; otherwise it cannot be told (I5).
  */
