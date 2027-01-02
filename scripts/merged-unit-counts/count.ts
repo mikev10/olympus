@@ -90,6 +90,10 @@ export interface Result {
       readonly elsewhere: number;
       readonly bySession: number;
       readonly notReversals: number;
+      /** Paragraphs that record a reversal another paragraph records, so in no figure above. */
+      readonly repeats: number;
+      /** Reversals at the gate in a record that names no unit, so in no unit's figure. */
+      readonly notPlaced: readonly string[];
     };
   };
   /** A judgment whose key names no record the script read. */
@@ -175,8 +179,17 @@ export function count(inputs: Inputs): Result {
 
   const mergedAfter = new Set(units.filter((u) => ms(u.mergedAt) > ms(inputs.cutoff)).map((u) => u.id));
   const reversalRows = inputs.reversals.map((c) => ({ ...c, judged: inputs.judgments.reversals[c.key] ?? null }));
-  const by = (cls: ReversalClass['by']): number => reversalRows.filter((r) => r.judged?.by === cls).length;
-  const atGateAfterCutoff = reversalRows.filter((r) => r.judged?.by === 'maintainer-at-gate' && mergedAfter.has(candidateUnit(r.file) ?? '')).length;
+  // A `sameAs` must name a paragraph that was read and that is not itself a
+  // repeat; one that does not is listed, and its paragraph counts on its own.
+  const candidateKeys = new Set(inputs.reversals.map((c) => c.key));
+  const validSameAs = (target: string | undefined): boolean =>
+    target !== undefined && candidateKeys.has(target) && inputs.judgments.reversals[target]?.sameAs === undefined;
+  const distinct = reversalRows.filter((r) => !validSameAs(r.judged?.sameAs));
+  const by = (cls: ReversalClass['by']): number => distinct.filter((r) => r.judged?.by === cls).length;
+  const atGateAfterCutoff = distinct.filter((r) => r.judged?.by === 'maintainer-at-gate' && mergedAfter.has(candidateUnit(r.file) ?? '')).length;
+  const badSameAs = reversalRows
+    .filter((r) => r.judged?.sameAs !== undefined && !validSameAs(r.judged.sameAs))
+    .map((r) => `reversals.sameAs: ${r.key}`);
 
   const known = {
     rereads: seen,
@@ -184,8 +197,8 @@ export function count(inputs: Inputs): Result {
     reversals: new Set(inputs.reversals.map((c) => c.key)),
     escapeChecks: new Set(escapeSample),
   };
-  const orphans = (Object.keys(known) as Array<keyof typeof known>).flatMap((name) =>
-    Object.keys(inputs.judgments[name]).filter((key) => !known[name].has(key)).sort().map((key) => `${name}: ${key}`));
+  const orphans = [...(Object.keys(known) as Array<keyof typeof known>).flatMap((name) =>
+    Object.keys(inputs.judgments[name]).filter((key) => !known[name].has(key)).sort().map((key) => `${name}: ${key}`)), ...badSameAs];
 
   return {
     head: inputs.head,
@@ -224,6 +237,8 @@ export function count(inputs: Inputs): Result {
         elsewhere: by('maintainer-elsewhere'),
         bySession: by('session'),
         notReversals: by('not-a-reversal'),
+        repeats: reversalRows.length - distinct.length,
+        notPlaced: distinct.filter((r) => r.judged?.by === 'maintainer-at-gate' && candidateUnit(r.file) === null).map((r) => r.key),
       },
     },
     orphans,

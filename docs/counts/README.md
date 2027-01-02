@@ -92,11 +92,18 @@ question then gets the answer the record shows: `as-recommended`,
 and `### D-<id>-NN` headings in a merged unit's own record. The ones that
 count are those of units merged after 2026-10-26, when units began to record
 their choices and go on without asking (D-TOOLING-09). A reversal candidate is
-any line in `docs/decisions/` or a triage record that names an entry id
-beside "reverses", "supersedes", "overruled" or a similar word. The `Reverse:`
-line every entry carries is skipped. Each candidate is classed by hand by who
-reversed the entry and when: the maintainer at the merge gate, the maintainer
-elsewhere, a session, or not a reversal.
+a paragraph in `docs/decisions/` or a triage record: a run of lines between
+blank lines, headings and list items, with each heading and each table row a
+paragraph of its own. It is a candidate when it names an entry id beside a
+word that says an entry was reversed ("reverses", "supersedes", "overruled",
+"withdrawn", "replaced by", "overrides" and the like), or when it sits under
+an entry's heading and says so in one of the stronger words ("reversed",
+"superseded", "changed at the merge gate"). The `Reverse:` line every entry
+carries is skipped. Each candidate is classed by hand by who reversed the
+entry and when: the maintainer at the merge gate, the maintainer elsewhere, a
+session, or not a reversal. A paragraph that records a reversal another one
+records names it with `sameAs` and counts once. A reversal at the gate in a
+record that names no unit, such as an amendment's, is listed apart.
 
 **Samples.** A record is picked when the first 32 bits of
 `sha256("merged-unit-counts/1:<kind>:<squash commit>:<key>")` fall under the

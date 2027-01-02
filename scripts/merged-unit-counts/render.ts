@@ -82,7 +82,7 @@ export function render(result: Result): string {
     `| Comments starting \`Overnight\` | ${String(c.rows.length)}; classed ${String(c.judged)}; not classed ${String(c.unjudged.length)} |`,
     `| Stops that asked, with a recommendation | ${String(c.questions)}: answered as recommended ${String(c.asRecommended)}, otherwise ${String(c.otherwise)}, no answer in the record ${String(c.noAnswer)} |`,
     `| Decision entries | ${String(d.entries)} in ${String(d.units)} records; ${String(d.entriesAfterCutoff)} in units merged after ${day(result.cutoff)}, when units began deciding without asking |`,
-    `| Lines naming an entry as reversed or superseded | ${String(rv.candidates.length)}; classed ${String(rv.candidates.length - rv.unjudged.length)}: the maintainer at the merge gate ${String(rv.atGate)} (${String(rv.atGateAfterCutoff)} in units merged after ${day(result.cutoff)}), the maintainer elsewhere ${String(rv.elsewhere)}, a session ${String(rv.bySession)}, not a reversal ${String(rv.notReversals)} |`,
+    `| Paragraphs saying an entry was reversed or superseded | ${String(rv.candidates.length)}; classed ${String(rv.candidates.length - rv.unjudged.length)}, of which ${String(rv.repeats)} repeat another; reversals by the maintainer at the merge gate ${String(rv.atGate)} (${String(rv.atGateAfterCutoff)} in units merged after ${day(result.cutoff)}), the maintainer elsewhere ${String(rv.elsewhere)}, a session ${String(rv.bySession)}, not a reversal ${String(rv.notReversals)} |`,
     '',
   );
 
@@ -130,9 +130,13 @@ export function render(result: Result): string {
     push(`| ${String(row.id)} | #${String(row.issue)} | ${day(row.createdAt)} | ${cell(row.firstLine.slice(0, 100))} | ${j?.kind ?? 'not classed'} | ${j?.outcome ?? '—'} | ${j === null ? '—' : cell(j.evidence)} |`);
   }
   if (c.rows.length === 0) push('| — | — | — | — | — | — | — |');
-  push('', '### Lines naming an entry as reversed or superseded', '', '| Line | Text | Class | Evidence |', '|---|---|---|---|');
-  for (const r of rv.candidates) push(`| ${r.file}:${String(r.line)} | ${cell(r.text.slice(0, 140))} | ${r.judged?.by ?? 'not classed'} | ${r.judged === null ? '—' : cell(r.judged.evidence)} |`);
+  push('', '### Paragraphs saying an entry was reversed or superseded', '', '| Line | Text | Class | Evidence |', '|---|---|---|---|');
+  for (const r of rv.candidates) {
+    const cls = r.judged === null ? 'not classed' : r.judged.sameAs === undefined ? r.judged.by : `${r.judged.by}, same as ${cell(r.judged.sameAs)}`;
+    push(`| ${r.file}:${String(r.line)} | ${cell(r.text.slice(0, 140))} | ${cls} | ${r.judged === null ? '—' : cell(r.judged.evidence)} |`);
+  }
   if (rv.candidates.length === 0) push('| — | — | — | — |');
+  if (rv.notPlaced.length > 0) push('', `Reversed at the gate in a record that names no unit, so in no unit's figure: ${rv.notPlaced.map(cell).join(', ')}.`);
 
   push('', '## Judgments that name no record', '');
   push(result.orphans.length === 0 ? 'None.' : result.orphans.map((o) => `- ${cell(o)}`).join('\n'));

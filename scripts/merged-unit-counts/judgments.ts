@@ -28,6 +28,8 @@ export interface CommentClass {
 export interface ReversalClass {
   readonly by: 'maintainer-at-gate' | 'maintainer-elsewhere' | 'session' | 'not-a-reversal';
   readonly evidence: string;
+  /** The key of another paragraph that records the same reversal, so the two count once (gemini-10). */
+  readonly sameAs?: string;
 }
 
 export interface EscapeCheck {
@@ -119,10 +121,11 @@ export function parseJudgments(text: string): Judgments {
       }
       return { kind, outcome: oneOf(v, p, 'outcome', ['as-recommended', 'otherwise', 'no-answer-recorded'] as const), evidence };
     }),
-    reversals: each(root, 'reversals', ['by', 'evidence'], (v, p) => ({
-      by: oneOf(v, p, 'by', ['maintainer-at-gate', 'maintainer-elsewhere', 'session', 'not-a-reversal'] as const),
-      evidence: str(v, p, 'evidence'),
-    })),
+    reversals: each(root, 'reversals', ['by', 'evidence', 'sameAs'], (v, p) => {
+      const by = oneOf(v, p, 'by', ['maintainer-at-gate', 'maintainer-elsewhere', 'session', 'not-a-reversal'] as const);
+      const evidence = str(v, p, 'evidence');
+      return v.sameAs === undefined ? { by, evidence } : { by, evidence, sameAs: str(v, p, 'sameAs') };
+    }),
     escapeChecks: each(root, 'escapeChecks', ['verdict', 'by', 'note'], (v, p) => ({
       verdict: oneOf(v, p, 'verdict', ['caused', 'not-caused'] as const),
       by: str(v, p, 'by'),

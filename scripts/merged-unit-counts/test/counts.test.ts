@@ -302,3 +302,48 @@ test('a stop is found with Markdown around the word, and not inside a sentence (
   for (const body of ['Overnight: lane 2 stopped.', '**Overnight:** lane 2 stopped.', '> Overnight: stopped', '## Overnight stop', '  overnight run stopped', '_Overnight_: x']) expect(startsOvernight(body)).toBe(true);
   for (const body of ['The overnight lane stopped.', 'Overnightly', 'Re: Overnight']) expect(startsOvernight(body)).toBe(false);
 });
+
+test('a reversal is read by paragraph under its entry, a repeat counts once, and one at the gate in no unit\'s record is listed (codex-7, gemini-5, gemini-10)', () => {
+  const text = [
+    '### D-R2-04: the cache; supersedes D-R2-02',
+    '',
+    'Changed at the merge gate: the maintainer chose the other',
+    'option.',
+    '',
+    'This replaces the old reader.',
+    '',
+    'D-R2-100 is superseded by this entry.',
+    '',
+    '| D-R2-05 | superseded | x |',
+    '| D-R2-06 | kept | y |',
+    '',
+    '## Other',
+    '',
+    'The maintainer overruled it.',
+    '',
+    'D-R2-01 was reversed.',
+    '',
+    'D-R2-01 was reversed.',
+  ].join('\n');
+  const found = reversalCandidates('docs/decisions/R2.md', text);
+  expect(found.map((c) => c.line)).toEqual([1, 3, 8, 10, 17, 19]);
+  expect(found[1]?.text).toBe('Changed at the merge gate: the maintainer chose the other option.');
+  expect(found[5]?.key).toBe(`${found[4]?.key ?? ''}~2`);
+
+  const amendment = reversalCandidates('docs/decisions/amendment-x.md', 'D-A-X-01 is reversed at the gate.');
+  const [first, second] = found;
+  const [loose] = amendment;
+  if (first === undefined || second === undefined || loose === undefined) throw new Error('the fixture found too few');
+  const judged = { ...emptyJudgments(), reversals: {
+    [first.key]: { by: 'maintainer-at-gate' as const, evidence: 'e' },
+    [second.key]: { by: 'maintainer-at-gate' as const, evidence: 'e', sameAs: first.key },
+    [loose.key]: { by: 'maintainer-at-gate' as const, evidence: 'e', sameAs: 'docs/decisions/R2.md#nothing' },
+  } };
+  const result = count({ ...inputs([A, B]), reversals: [...found, ...amendment], judgments: judged });
+  expect(result.asked.reversals.atGate).toBe(2);
+  expect(result.asked.reversals.repeats).toBe(1);
+  expect(result.orphans).toContain(`reversals.sameAs: ${loose.key}`);
+  const unplaced = count({ ...inputs([A, B]), reversals: amendment, judgments: { ...emptyJudgments(), reversals: { [loose.key]: { by: 'maintainer-at-gate' as const, evidence: 'e' } } } });
+  expect(unplaced.asked.reversals.notPlaced).toEqual([loose.key]);
+  expect(() => parseJudgments(JSON.stringify({ rereads: {}, comments: {}, reversals: { k: { by: 'session', evidence: 'e', sameAs: 3 } }, escapeChecks: {} }))).toThrow(/sameAs/);
+});
