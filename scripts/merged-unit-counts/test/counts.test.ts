@@ -5,7 +5,7 @@
 import { expect, test } from 'vitest';
 import { picked } from '../sample.ts';
 import { readTriage, outcomeClass } from '../triage-table.ts';
-import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds, closingNamed } from '../escapes.ts';
+import { namesUnit, lineCites, citeRef, escapesOf, runClass, revertsOf, statusIds, closingNamed } from '../escapes.ts';
 import { reversalCandidates, decisionEntries } from '../asked.ts';
 import { count } from '../count.ts';
 import { render } from '../render.ts';
@@ -346,4 +346,16 @@ test('a reversal is read by paragraph under its entry, a repeat counts once, and
   const unplaced = count({ ...inputs([A, B]), reversals: amendment, judgments: { ...emptyJudgments(), reversals: { [loose.key]: { by: 'maintainer-at-gate' as const, evidence: 'e' } } } });
   expect(unplaced.asked.reversals.notPlaced).toEqual([loose.key]);
   expect(() => parseJudgments(JSON.stringify({ rereads: {}, comments: {}, reversals: { k: { by: 'session', evidence: 'e', sameAs: 3 } }, escapeChecks: {} }))).toThrow(/sameAs/);
+});
+
+test('a link by a short commit, a tag or a branch is read, and a line that could not be blamed is listed (codex-8, gemini-6)', () => {
+  expect(lineCites('https://github.com/octo/probe/blob/v2/scripts/a.ts#L3 and /blob/reviewed/R15/packages/b.ts#L9 and /blob/0123abc/c/d.ts#L1')).toEqual([
+    { path: 'scripts/a.ts', line: 3, at: 'v2' },
+    { path: 'packages/b.ts', line: 9, at: 'reviewed/R15' },
+    { path: 'c/d.ts', line: 1, at: '0123abc' },
+  ]);
+  expect(['v2', 'reviewed/R15', '0123abc', '0123456789abcdef0123456789abcdef01234567'].map(citeRef)).toEqual(['branch', 'tag', 'short', 'commit']);
+  const result = count({ ...inputs([A, B]), blames: [{ issue: 15, path: 'gone/file.ts', line: 4, at: '', blamedTo: null }] });
+  expect(result.unblamed).toHaveLength(1);
+  expect(render(result)).toContain('#15 gone/file.ts:4 (the link did not resolve).');
 });

@@ -37,9 +37,11 @@ committer date of the squash commit the tag points at.
 `bug`. It was opened after the unit's squash commit. It names the unit by its
 id, or cites a line that `git blame` gives to that commit. The id must stand
 alone, so `R5` is not read in `R5a` or `R50`. A cited line is a
-`dir/file.ext:N` or a GitHub link with `#LN`. A bare path is blamed at the
-last first-parent commit before the issue was opened; a link is blamed at the
-commit it names. An issue opened before the merge, as the triage's own
+`dir/file.ext:N` or a GitHub link with `#LN`. A bare path, and a link that
+names a branch, is blamed at the last first-parent commit before the issue was
+opened; a link that names a commit, a short commit or a `reviewed/` tag is
+blamed there. A line that cannot be blamed, because the link does not resolve
+or the path or line is not there, is listed. An issue opened before the merge, as the triage's own
 follow-ups are, is not an escape. An issue with no type label (`bug`,
 `enhancement`, `documentation`, `question`) cannot be classed by the rule, so
 it is listed apart and counted nowhere. The rule finds candidates and clears

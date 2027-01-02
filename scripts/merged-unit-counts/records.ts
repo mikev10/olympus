@@ -39,9 +39,9 @@ export interface BlamedLine {
   readonly issue: number;
   readonly path: string;
   readonly line: number;
-  /** The commit the line was read at. */
+  /** The commit the line was read at; empty when what the link names did not resolve. */
   readonly at: string;
-  /** Null when the path or the line is not in the tree at `at`. */
+  /** Null when the line could not be blamed: the link did not resolve, or the path or the line is not in the tree at `at`. */
   readonly blamedTo: string | null;
 }
 

@@ -5,7 +5,7 @@
  */
 import { escapesOf, revertsOf, runClass, unattributed, type Escape, type RunClass } from './escapes.ts';
 import type { CommentClass, EscapeCheck, Reread, ReversalClass } from './judgments.ts';
-import type { Inputs } from './records.ts';
+import type { BlamedLine, Inputs } from './records.ts';
 import { picked, RATES, SALT } from './sample.ts';
 
 export interface UnitRow {
@@ -41,6 +41,8 @@ export interface Result {
   readonly units: readonly UnitRow[];
   /** Escape attributions in the person's sample, keyed `<unit>#<issue>`. */
   readonly escapeSample: readonly string[];
+  /** Lines an issue cites that could not be blamed, so tie it to no unit. */
+  readonly unblamed: readonly BlamedLine[];
   /** Issues labelled `bug`, opened after a merge, that the rule ties to no unit. */
   readonly unattributed: readonly number[];
   readonly escapeChecks: ReadonlyArray<{ readonly key: string; readonly check: EscapeCheck | null }>;
@@ -205,6 +207,7 @@ export function count(inputs: Inputs): Result {
     cutoff: inputs.cutoff,
     units: rows,
     escapeSample,
+    unblamed: inputs.blames.filter((b) => b.blamedTo === null),
     records: {
       noTriage: units.filter((u) => !inputs.triage.some((t) => t.unit === u.id)).map((u) => u.id),
       noDecisions: units.filter((u) => !inputs.decisions.some((d) => d.unit === u.id)).map((u) => u.id),

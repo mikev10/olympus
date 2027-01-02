@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
-import { closingNamed, lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
+import { citeRef, closingNamed, lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
 import { parseJudgments } from './judgments.ts';
 import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
 import { readTriage, type TriageTable } from './triage-table.ts';
@@ -118,9 +118,13 @@ function blames(ref: string, list: readonly IssueRecord[]): BlamedLine[] {
     const typed = issue.labels.some((l) => (TYPE_LABELS as readonly string[]).includes(l));
     if (typed && !issue.labels.includes('bug')) continue;
     for (const cite of lineCites(`${issue.title}\n${issue.body}`)) {
-      const at = cite.at ?? run('git', ['rev-list', '-1', '--first-parent', `--before=${issue.createdAt}`, ref]).trim();
-      if (at === '') continue;
-      const porcelain = run('git', ['blame', '--porcelain', '-L', `${String(cite.line)},${String(cite.line)}`, at, '--', cite.path], true);
+      const opened = (): string => run('git', ['rev-list', '-1', '--first-parent', `--before=${issue.createdAt}`, ref]).trim();
+      const kind = cite.at === null ? 'branch' : citeRef(cite.at);
+      const at = cite.at === null || kind === 'branch' ? opened()
+        : kind === 'commit' ? cite.at
+          : run('git', ['rev-parse', '--verify', '--quiet', `${cite.at}^{commit}`], true).trim();
+      // A line that cannot be blamed is kept with no commit, and listed (codex-8, gemini-6).
+      const porcelain = at === '' ? '' : run('git', ['blame', '--porcelain', '-L', `${String(cite.line)},${String(cite.line)}`, at, '--', cite.path], true);
       const sha = /^([0-9a-f]{40}) /.exec(porcelain)?.[1] ?? null;
       out.push({ issue: issue.number, path: cite.path, line: cite.line, at, blamedTo: sha });
     }

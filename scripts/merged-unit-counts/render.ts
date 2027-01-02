@@ -71,6 +71,7 @@ export function render(result: Result): string {
     `| Escapes | ${String(escapes.length)} in ${String(distinct(escapes))} issues (${String(escapes.filter((e) => e.by === 'line').length)} tied by a cited line alone) |`,
     `| Issues naming a unit with no type label, in no count | ${String(notClassed.length)} in ${String(distinct(notClassed))} issues |`,
     `| Bugs opened after a merge that the rule ties to no unit, for a person to attribute | ${String(result.unattributed.length)} |`,
+    `| Cited lines that could not be blamed | ${String(result.unblamed.length)} |`,
     `| Escapes in the person's sample (one in ${String(1 / RATES.escapes)}) | ${String(result.escapeSample.length)}; checked ${String(checked.length)}; caused by the unit named ${String(caused)} |`,
     `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
     `| Units reverted | ${String(reverted.length)} |`,
@@ -99,6 +100,9 @@ export function render(result: Result): string {
 
   push('', '### Bugs tied to no unit', '', 'Opened after a merge and labelled `bug`, but naming no merged unit and citing no line one wrote. The rule finds candidates; these are not cleared by it.', '');
   push(result.unattributed.length === 0 ? 'None.' : result.unattributed.map((n) => `#${String(n)}`).join(', ') + '.');
+
+  push('', '### Cited lines that could not be blamed', '', 'What the link names did not resolve, or the path or the line is not there. Such a line ties its issue to no unit.', '');
+  push(result.unblamed.length === 0 ? 'None.' : result.unblamed.map((b) => `#${String(b.issue)} ${cell(b.path)}:${String(b.line)}${b.at === '' ? ' (the link did not resolve)' : ` at ${short(b.at)}`}`).join('; ') + '.');
 
   push('', "### The person's sample", '', 'Which unit caused a defect is a judgment. A person checks each pick below and records it under `escapeChecks` in `judgments.json`.', '', '| Pick | Verdict | By | Note |', '|---|---|---|---|');
   for (const e of result.escapeChecks) push(`| ${e.key} | ${e.check?.verdict ?? 'not checked'} | ${e.check === null ? '—' : cell(e.check.by)} | ${e.check === null ? '—' : cell(e.check.note)} |`);

@@ -36,11 +36,24 @@ export function namesUnit(text: string, id: string): boolean {
 export interface LineCite {
   readonly path: string;
   readonly line: number;
-  /** The commit a link names; null for a bare `path:line`, which is read at the `v2` of the issue's opening. */
+  /**
+   * What a link names: a commit, a short commit, a `reviewed/` tag or a
+   * branch (codex-8, gemini-6). Null for a bare `path:line`. A bare cite and a
+   * branch link are read at the `v2` of the issue's opening.
+   */
   readonly at: string | null;
 }
 
-const LINK = /\/blob\/([0-9a-f]{40})\/([A-Za-z0-9_./-]+)#L(\d+)/g;
+export type CiteRef = 'commit' | 'short' | 'tag' | 'branch';
+
+export function citeRef(at: string): CiteRef {
+  if (/^[0-9a-f]{40}$/.test(at)) return 'commit';
+  if (/^[0-9a-f]{7,39}$/.test(at)) return 'short';
+  if (at.startsWith('reviewed/')) return 'tag';
+  return 'branch';
+}
+
+const LINK = /\/blob\/((?:reviewed\/)?[A-Za-z0-9_.-]+)\/([A-Za-z0-9_./-]+)#L(\d+)/g;
 // A path with at least one directory, so a bare file name (which could be anywhere) is not read as one.
 const BARE = /(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+):(\d+)/g;
 
