@@ -33,19 +33,24 @@ export function repoName(): string {
   return run('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
 }
 
-function mergedUnits(ref: string): MergedUnit[] {
+function mergedUnits(ref: string): { units: MergedUnit[]; unlisted: string[] } {
   const listed = statusIds(git('show', `${ref}:docs/plan/STATUS.md`));
   const reachable = new Set(git('rev-list', ref).split('\n').filter((l) => l !== ''));
   const out: MergedUnit[] = [];
+  const unlisted: string[] = [];
   for (const line of git('for-each-ref', '--format=%(refname:strip=2)%00%(*objectname)%00%(objectname)', 'refs/tags/reviewed').split('\n')) {
     if (line === '') continue;
     const [name = '', peeled = '', object = ''] = line.split('\0');
     const commit = peeled !== '' ? peeled : object;
-    if (!reachable.has(commit) || !listed.has(name.replace(/^reviewed\//, ''))) continue;
+    if (!reachable.has(commit)) continue;
+    if (!listed.has(name.replace(/^reviewed\//, ''))) {
+      unlisted.push(name);
+      continue;
+    }
     const [date = '', subject = ''] = git('log', '-1', '--format=%cI%x00%s', commit).trim().split('\0');
     out.push({ id: name.replace(/^reviewed\//, ''), commit, mergedAt: new Date(date).toISOString(), subject });
   }
-  return out;
+  return { units: out, unlisted: unlisted.sort() };
 }
 
 function files(ref: string, dir: string, pattern: RegExp): Array<{ path: string; text: string }> {
@@ -142,7 +147,7 @@ export const JUDGMENTS = 'docs/counts/judgments.json';
 
 export function collect(ref: string, repo: string): Inputs {
   const head = git('rev-parse', `${ref}^{commit}`).trim();
-  const units = mergedUnits(head);
+  const { units, unlisted } = mergedUnits(head);
   const ids = new Set(units.map((u) => u.id));
   const issueList = issues(repo);
   const reviews = files(head, 'docs/reviews', /-triage\.md$/);
@@ -169,5 +174,8 @@ export function collect(ref: string, repo: string): Inputs {
     decisions,
     reversals,
     judgments: parseJudgments(git('show', `${head}:${JUDGMENTS}`)),
+    unlisted,
+    strays: git('ls-tree', '--name-only', `${head}:docs/reviews`).split('\n')
+      .filter((name) => /triage/i.test(name) && !name.endsWith('-triage.md')).sort(),
   };
 }

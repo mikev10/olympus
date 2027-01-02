@@ -91,4 +91,8 @@ export interface Inputs {
   readonly decisions: readonly DecisionFile[];
   readonly reversals: readonly ReversalCandidate[];
   readonly judgments: Judgments;
+  /** `reviewed/*` tags on the commit read that `STATUS.md` lists as no unit, so in no count. */
+  readonly unlisted: readonly string[];
+  /** Files under `docs/reviews/` that say "triage" in their name but are not read as a triage record. */
+  readonly strays: readonly string[];
 }

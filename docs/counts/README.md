@@ -67,7 +67,10 @@ part, and "not rejected" is not a rejection. A row whose verdict says the
 finding does not hold, and whose outcome is "none", "no change" or "noted",
 is rejected too. A row with the wrong number of cells, a header with no rule
 row under it, a second row of the same name, and a record with no such table
-are listed and not read. One rejected finding in eight is picked.
+are listed and not read. So is every merged unit with no triage record or no
+decision record, every file that says "triage" in its name and is not read as
+one, and every `reviewed/*` tag `STATUS.md` lists as no unit. One rejected
+finding in eight is picked.
 Each pick is read again against the unit's squash commit by a reader that
 did not make the first call. The reader is told the finding's id, the reply
 it is in and the commit, and is told not to read the triage, the decision

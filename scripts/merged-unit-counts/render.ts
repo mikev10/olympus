@@ -75,6 +75,7 @@ export function render(result: Result): string {
     `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
     `| Units reverted | ${String(reverted.length)} |`,
     `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
+    `| Merged units with no triage record, or no decision record | ${String(result.records.noTriage.length)}, ${String(result.records.noDecisions.length)} |`,
     `| Findings rejected | ${String(rj.findings.length)} (${String(whole)} whole, ${String(rj.findings.length - whole)} in part) |`,
     `| Rejected findings in the sample (one in ${String(1 / RATES.rejected)}) | ${String(rj.sample.length)}; read again ${String(rj.rereads.length)}; not yet read ${String(rj.sample.length - rj.rereads.length)} |`,
     `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)}: holds ${String(rj.rereads.filter((r) => r.holds === 'holds').length)}, holds in part ${String(rj.rereads.filter((r) => r.holds === 'holds-in-part').length)}; of all ${String(rj.sample.length)} picks, between ${String(holding)} and ${String(holding + rj.sample.length - rj.rereads.length)} |`,
@@ -113,6 +114,12 @@ export function render(result: Result): string {
   if (rj.undrawn.length > 0) push('', `Rejected in a record that names no merged unit, so never drawn: ${rj.undrawn.map(cell).join(', ')}.`);
   if (rj.offSample.length > 0) push('', `Read again but not in the sample, so in no figure: ${rj.offSample.map(cell).join(', ')}.`);
   if (rj.wrongCommit.length > 0) push('', `Read again against a commit that is not the unit's merge, so in no figure: ${rj.wrongCommit.map(cell).join(', ')}.`);
+  push('', '### Records expected and not found', '');
+  const listed = (label: string, items: readonly string[]): void => { push(`- ${label}: ${items.length === 0 ? 'none' : items.map(cell).join(', ')}.`); };
+  listed('Merged units with no triage record under `docs/reviews/`', result.records.noTriage);
+  listed('Merged units with no decision record under `docs/decisions/`', result.records.noDecisions);
+  listed('`reviewed/*` tags that `STATUS.md` lists as no unit, in no count', result.records.unlisted);
+  listed('Files that say "triage" in their name and are not read as one', result.records.strays);
   push('', '### Rows and records not read', '', '| Record | Line | Why |', '|---|---|---|');
   for (const u of rj.unread) push(`| ${u.file} | ${String(u.line === 0 ? '—' : u.line)} | ${cell(u.reason)} |`);
   if (rj.unread.length === 0) push('| — | — | — |');

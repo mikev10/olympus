@@ -132,6 +132,8 @@ function inputs(units: Inputs['units']): Inputs {
     decisions: [{ file: 'R1.md', unit: 'R1', entries: 3 }, { file: 'R2.md', unit: 'R2', entries: 2 }],
     reversals: reversalCandidates('docs/decisions/R2.md', '### D-R2-03: x\n\nReverses D-R2-01, at the maintainer\'s word.\n- **Reverse:** put D-R2-01 back.\n'),
     judgments: emptyJudgments(),
+    unlisted: [],
+    strays: [],
   };
 }
 
@@ -284,4 +286,13 @@ test('a bug opened after a merge that the rule ties to no unit is listed, and an
   expect(text).toContain('| Escapes | 2 in 1 issues');
   expect(text).toContain('| Bugs opened after a merge that the rule ties to no unit, for a person to attribute | 1 |');
   expect(text).toContain('#51.');
+});
+
+test('a merged unit with no triage or decision record, an unlisted tag and a misnamed triage are all listed (codex-5, gemini-7)', () => {
+  const base = inputs([A, B]);
+  const result = count({ ...base, decisions: [{ file: 'R1.md', unit: 'R1', entries: 3 }], unlisted: ['reviewed/TOOLING'], strays: ['2026-10-02-R2-two-triage-draft.md'] });
+  expect(result.records).toEqual({ noTriage: ['R2'], noDecisions: ['R2'], unlisted: ['reviewed/TOOLING'], strays: ['2026-10-02-R2-two-triage-draft.md'] });
+  const text = render(result);
+  expect(text).toContain('| Merged units with no triage record, or no decision record | 1, 1 |');
+  expect(text).toContain('- `reviewed/*` tags that `STATUS.md` lists as no unit, in no count: reviewed/TOOLING.');
 });

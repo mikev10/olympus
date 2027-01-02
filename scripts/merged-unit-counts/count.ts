@@ -58,6 +58,13 @@ export interface Result {
     /** In the sample, but read against a commit that is not the unit's squash commit, so in no figure. */
     readonly wrongCommit: readonly string[];
   };
+  /** What a merged unit should have left and did not, or a record that was not read (codex-5, gemini-7). */
+  readonly records: {
+    readonly noTriage: readonly string[];
+    readonly noDecisions: readonly string[];
+    readonly unlisted: readonly string[];
+    readonly strays: readonly string[];
+  };
   readonly asked: {
     readonly comments: {
       readonly rows: readonly CommentRow[];
@@ -185,6 +192,12 @@ export function count(inputs: Inputs): Result {
     cutoff: inputs.cutoff,
     units: rows,
     escapeSample,
+    records: {
+      noTriage: units.filter((u) => !inputs.triage.some((t) => t.unit === u.id)).map((u) => u.id),
+      noDecisions: units.filter((u) => !inputs.decisions.some((d) => d.unit === u.id)).map((u) => u.id),
+      unlisted: inputs.unlisted,
+      strays: inputs.strays,
+    },
     unattributed: unattributed(units, inputs.issues, inputs.blames),
     escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
     rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, undrawn, rereads, offSample, wrongCommit },
