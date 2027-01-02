@@ -30,7 +30,7 @@ function main(argv: string[]): number {
   writeFileSync(OUT, render(result));
   const left = result.escapeChecks.filter((c) => c.check === null).length;
   const unread = result.rejected.sample.length - result.rejected.rereads.length;
-  console.log(`${OUT}: ${String(result.units.length)} units; ${String(left)} escape picks unchecked, ${String(unread)} rejected picks not read again, ${String(result.asked.comments.unjudged.length)} comments and ${String(result.asked.reversals.unjudged.length)} reversal lines not classed; ${String(result.orphans.length)} judgments name no record`);
+  console.log(`${OUT}: ${String(result.units.length)} units; ${String(left)} escape picks unchecked, ${String(unread)} rejected picks not read again, ${String(result.asked.comments.unjudged.length)} comments and ${String(result.asked.reversals.unjudged.length)} reversal paragraphs not classed; ${String(result.orphans.length)} judgments name no record`);
   return 0;
 }
 
