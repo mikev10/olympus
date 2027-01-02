@@ -5,7 +5,7 @@
 import { expect, test } from 'vitest';
 import { picked } from '../sample.ts';
 import { readTriage, outcomeClass } from '../triage-table.ts';
-import { namesUnit, lineCites, citeRef, escapesOf, runClass, revertsOf, statusIds, closingNamed } from '../escapes.ts';
+import { namesUnit, lineCites, citeRef, escapesOf, runClass, revertsOf, unplacedReverts, statusIds, closingNamed } from '../escapes.ts';
 import { reversalCandidates, decisionEntries } from '../asked.ts';
 import { count } from '../count.ts';
 import { render } from '../render.ts';
@@ -364,4 +364,17 @@ test('a link by a short commit, a tag or a branch is read, and a line that could
   const result = count({ ...inputs([A, B]), blames: [{ issue: 15, path: 'gone/file.ts', line: 4, at: '', blamedTo: null }] });
   expect(result.unblamed).toHaveLength(1);
   expect(render(result)).toContain('#15 gone/file.ts:4 (the link did not resolve).');
+});
+
+test('a revert by GitHub\'s button or a short commit is found, "after" is a position in the log, and a revert of no unit is listed (gemini-11)', () => {
+  const same = '2026-10-01T00:00:00Z';
+  const log = [
+    { commit: '3'.repeat(40), subject: 'Revert "P3: a gate change"', body: 'This reverts commit 7777777.', date: same },
+    { commit: '2'.repeat(40), subject: 'Revert "R1: one (#1)" (#9)', body: 'Reverts octo/probe#1', date: same },
+    { commit: '1'.repeat(40), subject: 'undo', body: `This reverts commit ${A.commit.slice(0, 9)}.`, date: same },
+    { commit: A.commit, subject: A.subject, body: '', date: same },
+    { commit: '0'.repeat(40), subject: 'Revert "R1: one"', body: '', date: same },
+  ];
+  expect(revertsOf(A, log)).toEqual(['2'.repeat(40), '1'.repeat(40)]);
+  expect(unplacedReverts([A], log)).toEqual(['3'.repeat(40)]);
 });

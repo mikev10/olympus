@@ -3,7 +3,7 @@
  * git, GitHub or the disk, so a rerun on the same records gives the same
  * result, and a rerun on a later `v2` changes only what the later records add.
  */
-import { escapesOf, revertsOf, runClass, unattributed, type Escape, type RunClass } from './escapes.ts';
+import { escapesOf, revertsOf, runClass, unattributed, unplacedReverts, type Escape, type RunClass } from './escapes.ts';
 import type { CommentClass, EscapeCheck, Reread, ReversalClass } from './judgments.ts';
 import type { BlamedLine, Inputs } from './records.ts';
 import { picked, RATES, SALT } from './sample.ts';
@@ -41,6 +41,8 @@ export interface Result {
   readonly units: readonly UnitRow[];
   /** Escape attributions in the person's sample, keyed `<unit>#<issue>`. */
   readonly escapeSample: readonly string[];
+  /** Commits whose subject starts `Revert` that revert no unit read. */
+  readonly unplacedReverts: readonly string[];
   /** Lines an issue cites that could not be blamed, so tie it to no unit. */
   readonly unblamed: readonly BlamedLine[];
   /** Issues labelled `bug`, opened after a merge, that the rule ties to no unit. */
@@ -208,6 +210,7 @@ export function count(inputs: Inputs): Result {
     units: rows,
     escapeSample,
     unblamed: inputs.blames.filter((b) => b.blamedTo === null),
+    unplacedReverts: unplacedReverts(units, inputs.commits),
     records: {
       noTriage: units.filter((u) => !inputs.triage.some((t) => t.unit === u.id)).map((u) => u.id),
       noDecisions: units.filter((u) => !inputs.decisions.some((d) => d.unit === u.id)).map((u) => u.id),

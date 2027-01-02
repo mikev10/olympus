@@ -57,8 +57,12 @@ push to `v2`. Any failed, timed-out or start-up-failed run makes the class
 `failed`. A cancelled or unfinished run is `unfinished`, never `passed`.
 `passed` needs the `CI` workflow itself to succeed; runs that all finished
 with no CI success among them, CI skipped or absent, are `no-ci`. A
-commit with no run is `none`. A revert is a later first-parent commit that
-carries `git revert`'s own line for the squash commit, or quotes its subject.
+commit with no run is `none`. A revert is a first-parent commit after the
+squash commit, by position in the log and not by clock, that carries
+`git revert`'s own line for it (in full or by a prefix of seven or more),
+quotes its subject with or without the `(#N)`, or carries GitHub's
+`Reverts owner/repo#N` for the unit's pull request. A commit whose subject
+starts `Revert` and that reverts no unit read is listed for a person.
 
 **The person's sample of escapes.** One attribution in four is picked. A
 person checks each pick and records `caused` or `not-caused`.

@@ -74,7 +74,7 @@ export function render(result: Result): string {
     `| Cited lines that could not be blamed | ${String(result.unblamed.length)} |`,
     `| Escapes in the person's sample (one in ${String(1 / RATES.escapes)}) | ${String(result.escapeSample.length)}; checked ${String(checked.length)}; caused by the unit named ${String(caused)} |`,
     `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, finished with no CI success ${String(runs('no-ci'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
-    `| Units reverted | ${String(reverted.length)} |`,
+    `| Units reverted | ${String(reverted.length)}; commits starting \`Revert\` that revert no unit read ${String(result.unplacedReverts.length)} |`,
     `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
     `| Merged units with no triage record, or no decision record | ${String(result.records.noTriage.length)}, ${String(result.records.noDecisions.length)} |`,
     `| Findings rejected | ${String(rj.findings.length)} (${String(whole)} whole, ${String(rj.findings.length - whole)} in part) |`,
@@ -100,6 +100,9 @@ export function render(result: Result): string {
 
   push('', '### Bugs tied to no unit', '', 'Opened after a merge and labelled `bug`, but naming no merged unit and citing no line one wrote. The rule finds candidates; these are not cleared by it.', '');
   push(result.unattributed.length === 0 ? 'None.' : result.unattributed.map((n) => `#${String(n)}`).join(', ') + '.');
+
+  push('', '### Reverts of no unit read', '', 'Commits on the first-parent line whose subject starts `Revert` and that name no unit read, for a person to place.', '');
+  push(result.unplacedReverts.length === 0 ? 'None.' : result.unplacedReverts.map(short).join(', ') + '.');
 
   push('', '### Cited lines that could not be blamed', '', 'What the link names did not resolve, or the path or the line is not there. Such a line ties its issue to no unit.', '');
   push(result.unblamed.length === 0 ? 'None.' : result.unblamed.map((b) => `#${String(b.issue)} ${cell(b.path)}:${String(b.line)}${b.at === '' ? ' (the link did not resolve)' : ` at ${short(b.at)}`}`).join('; ') + '.');

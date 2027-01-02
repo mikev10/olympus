@@ -140,11 +140,35 @@ export function runClass(runs: readonly RunRecord[]): RunClass {
 }
 
 /** The later `v2` commits that revert the unit: by `git revert`'s own line, or by quoting its subject. */
+/**
+ * Whether a commit reverts the unit: `git revert`'s own line naming the
+ * squash commit (in full or by a prefix of seven or more), a subject quoting
+ * the unit's with or without its `(#N)`, or GitHub's `Reverts owner/repo#N`
+ * for the unit's pull request (gemini-11).
+ */
+function reverts(c: CommitRecord, unit: MergedUnit): boolean {
+  const named = [...c.body.matchAll(/This reverts commit ([0-9a-f]{7,40})/g)].some((m) => unit.commit.startsWith(m[1] ?? '-'));
+  const bare = unit.subject.replace(/\s*\(#\d+\)$/, '');
+  const quoted = c.subject.startsWith(`Revert "${unit.subject}"`) || c.subject.startsWith(`Revert "${bare}`);
+  const pr = /\(#(\d+)\)$/.exec(unit.subject)?.[1];
+  const button = pr !== undefined && new RegExp(`\\bReverts\\s+(?:[\\w.-]+/[\\w.-]+)?#${pr}\\b`).test(c.body);
+  return named || quoted || button;
+}
+
+/**
+ * The commits after the unit's merge that revert it. `commits` is the
+ * first-parent log, newest first, so "after" is a position and not a clock;
+ * a unit whose commit is not in the log falls back to the dates.
+ */
 export function revertsOf(unit: MergedUnit, commits: readonly CommitRecord[]): string[] {
-  return commits
-    .filter((c) => ms(c.date) > ms(unit.mergedAt))
-    .filter((c) => c.body.includes(`This reverts commit ${unit.commit}`) || c.subject.startsWith(`Revert "${unit.subject}"`))
-    .map((c) => c.commit);
+  const at = commits.findIndex((c) => c.commit === unit.commit);
+  const later = at >= 0 ? commits.slice(0, at) : commits.filter((c) => ms(c.date) > ms(unit.mergedAt));
+  return later.filter((c) => reverts(c, unit)).map((c) => c.commit);
+}
+
+/** First-parent commits whose subject starts `Revert` and that revert no unit read, for a person to place. */
+export function unplacedReverts(units: readonly MergedUnit[], commits: readonly CommitRecord[]): string[] {
+  return commits.filter((c) => /^revert\b/i.test(c.subject) && !units.some((u) => reverts(c, u))).map((c) => c.commit);
 }
 
 /**
