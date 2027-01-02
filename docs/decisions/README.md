@@ -341,7 +341,7 @@ Units, in the decomposition's order:
 <!-- R127 -->
 - [R128.md](R128.md): D-R128-01: what R128 builds, and what proves it done<br>D-R128-02: the choices the entry left open<br>D-R128-03: what was shown failing
 <!-- R128 -->
-- [R129.md](R129.md): D-R129-01: what R129 builds, and what proves it done
+- [R129.md](R129.md): D-R129-01: what R129 builds, and what proves it done<br>D-R129-02: stopped before code, for two contract amendments
 <!-- R129 -->
 <!-- R130 -->
 - [R131.md](R131.md): D-R131-01: what R131 builds, and what proves it done<br>D-R131-02: #484's cause was not shown in 89 base runs<br>D-R131-03: what the external reviews changed
