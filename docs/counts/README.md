@@ -162,8 +162,25 @@ and the figure gives the bounds over all picks.
   maintainer reversed by a word at the merge gate that no record holds is
   invisible here, and "the maintainer reversed none" can mean "the record
   holds none".
-- **Comments and reversals are classed by a session.** The classes in
-  `judgments.json` were made by a fresh session reading the record, and each
-  carries its evidence so a person can check it.
+- **Every judgment is written by a session, and nothing here can prove who
+  made it.** The re-reads, the comment classes and the reversal classes in
+  `judgments.json` were made by fresh sessions reading the record, and each
+  carries its evidence so a person can check it. But they are committed from
+  the maintainer's account like everything else, so the file cannot show that
+  the session that built a unit did not write or change them. The rule at
+  stake: a unit must not be judged by a record its own author can write,
+  because an author grading itself can pass anything. What is allowed is a
+  record held where that session cannot reach it. Where that can be is what
+  R122 checks before it builds (D-R124-03). Until then these figures are
+  evidence to read, not a gate.
+- **Issues are read as they stand, and only their title and body.** An
+  issue edited after it was filed is read as edited, and a unit named only in
+  a comment is not read. Both show only where the person's sample checks the
+  issue.
+- **The type label is trusted.** A defect filed as `enhancement` is not an
+  escape, and one with no type label is listed apart.
+- **A reversal on a `Reverse:` line is skipped.** Every entry carries such a
+  line saying how it would be reversed, so a real reversal written on one
+  would be missed.
 - **The triage tables are read by their columns.** A table written
   differently, with no `Verdict` or `Outcome` column, is listed as not read.

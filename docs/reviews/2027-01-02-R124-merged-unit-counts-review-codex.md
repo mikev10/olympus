@@ -1,3 +1,19 @@
+# External review of R124, codex, 2027-01-02
+
+The Codex family's review of R124, which counts what merged units let through, what triage rejected, and what sessions decided without asking. The triage of this review and its Gemini companion is `2027-01-02-R124-merged-unit-counts-triage.md`.
+
+## Source
+
+- **Reviewer:** `gpt-6-sol` (the manifest's `modelReported`, equal to `modelRequested`). Family: `codex`. A headless `codex exec` run (CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. Outcome `counted`: 54,302 input tokens against a floor of 27,039, and all four bundle markers echoed.
+- **Cross-family agreement:** codex-1 to codex-11 were each raised by Gemini too (codex-1 with gemini-1, codex-2 with gemini-2, codex-3 with gemini-13's first half and gemini-6's last point, codex-4 with gemini-4, codex-5 with gemini-7, codex-6 with gemini-8, codex-7 with gemini-5 and gemini-10, codex-8 with gemini-6 and, for the code span, with nothing, codex-9 with gemini-3, codex-10 with gemini-9, codex-11 with gemini-12). None was raised by Codex alone.
+- **Date:** 2027-01-02
+- **Bundle:** `2027-01-02-R124-merged-unit-counts-review-bundle.txt`, SHA-256 `5aad892020f533635ad6d1f3d138a4c90d6413e8f704d542a61af9a220549773` (the manifest's `bundleSha256`), base `aea4a619` (`reviewed/R135`), head `e7984f8e` (the unit's tip when it shipped). It held every new file in full (the counting script under `scripts/merged-unit-counts/`, its tests, `docs/counts/`) and each modified file as a function-context diff. Left out by construction and named in its header: `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt: `2027-01-02-R124-merged-unit-counts-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle's new-side files, not located in the repository; each was treated as a hint and the construct it names was read instead.
+- **Prior context and lookups:** the reply says it had none and made no project, author or external lookups, and that "an attempted local file check was blocked" by the sandbox. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 5 are answered in the findings; item 6 (what is sound) and item 7 (the framing) each have a paragraph at the end. No numbered item came back empty.
+
+---
+
 BASE: reviewed/R135  
 HEAD: e7984f8e  
 scripts/merged-unit-counts/triage-table.ts  

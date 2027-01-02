@@ -1,3 +1,19 @@
+# External review of R124, gemini, 2027-01-02
+
+The Gemini family's review of R124, which counts what merged units let through, what triage rejected, and what sessions decided without asking. The triage of this review and its Codex companion is `2027-01-02-R124-merged-unit-counts-triage.md`.
+
+## Source
+
+- **Reviewer:** `gemini-4-neon-medium` (the manifest's `modelReported`, equal to `modelRequested`). Family: `gemini`. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported. Nothing was billed. Outcome `counted`: 48,652 input tokens against a floor of 27,039, and all four bundle markers echoed.
+- **Cross-family agreement:** raised by Codex too: gemini-1 (codex-1), gemini-2 (codex-2), gemini-3 (codex-9), gemini-4 (codex-4), gemini-5 (codex-7), gemini-6 (codex-8, and codex-3 for issue text), gemini-7 (codex-5), gemini-8 (codex-6), gemini-9 (codex-10), gemini-10 (codex-7), gemini-12 (codex-11), gemini-13 in part (codex-3 for the rate's pending picks, codex-2). Raised by Gemini alone: gemini-11 (reverts), gemini-14 (unchecked JSON from `gh`), gemini-15 (unknown keys in the judgments file), and gemini-13's distinct-issue counts.
+- **Date:** 2027-01-02
+- **Bundle:** `2027-01-02-R124-merged-unit-counts-review-bundle.txt`, SHA-256 `5aad892020f533635ad6d1f3d138a4c90d6413e8f704d542a61af9a220549773` (the manifest's `bundleSha256`), base `aea4a619` (`reviewed/R135`), head `e7984f8e` (the unit's tip when it shipped). It held every new file in full (the counting script under `scripts/merged-unit-counts/`, its tests, `docs/counts/`) and each modified file as a function-context diff. Left out by construction and named in its header: `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt: `2027-01-02-R124-merged-unit-counts-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle's new-side files, not located in the repository; each was treated as a hint and the construct it names was read instead.
+- **Prior context and lookups:** the reply says it had none and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 5 are answered in the fifteen findings; item 6 has a section of mechanisms assessed as sound, and item 7 a section on the framing, which it calls "partially mismatched" and answers with two questions of its own. No numbered item came back empty.
+
+---
+
 reviewed/R135
 e7984f8e
 scripts/merged-unit-counts/triage-table.ts
