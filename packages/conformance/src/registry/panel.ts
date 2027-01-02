@@ -27,12 +27,12 @@ const SEAT_ONE_NOTE = 'SEAT-ONE-NOTE-SENTINEL';
 /** A finding every seat of the hello run can locate: the author writes three lines to `src/change.ts`. */
 const FINDING = { category: 'spec-mismatch', path: 'src/change.ts', line: 2 };
 
-function said(findings: readonly unknown[]): string {
+export function said(findings: readonly unknown[]): string {
   return JSON.stringify({ findings });
 }
 
 /** A stub driver that names itself `id`, so two drivers of one family are two reviewers. */
-async function seatDriver(id: string, family: string, options: Parameters<typeof stubDriver>[0] = {}): Promise<ObservedDriver> {
+export async function seatDriver(id: string, family: string, options: Parameters<typeof stubDriver>[0] = {}): Promise<ObservedDriver> {
   const inner = await stubDriver({ ...options, family });
   return Object.assign(inner, { provenanceId: () => id });
 }
@@ -54,7 +54,7 @@ async function panelPolicy(families: readonly string[]): Promise<Policy> {
 }
 
 /** A stub sandbox that keeps every spec the line provisions. */
-async function recordingSandbox(): Promise<{ sandbox: SandboxProvider; specs: SandboxSpec[] }> {
+export async function recordingSandbox(): Promise<{ sandbox: SandboxProvider; specs: SandboxSpec[] }> {
   const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
   const inner = new StubSandboxProvider();
   const specs: SandboxSpec[] = [];
@@ -97,14 +97,14 @@ async function panelRun<T>(
   });
 }
 
-async function findingsRecords(vault: Vault, runId: RunId): Promise<Array<{ ref: VaultRef; record: ReviewFindingsRecord }>> {
+export async function findingsRecords(vault: Vault, runId: RunId): Promise<Array<{ ref: VaultRef; record: ReviewFindingsRecord }>> {
   const out: Array<{ ref: VaultRef; record: ReviewFindingsRecord }> = [];
   for (const ref of await vault.readReviewFindings(runId)) out.push({ ref, record: JSON.parse(new TextDecoder().decode(await vault.read(ref))) as ReviewFindingsRecord });
   return out;
 }
 
 /** Whether the run's decisions hold a station refusal of `reason`. */
-async function refusedWith(vault: Vault, runId: RunId, reason: string): Promise<boolean> {
+export async function refusedWith(vault: Vault, runId: RunId, reason: string): Promise<boolean> {
   for (const ref of await vault.readDecisions(runId)) {
     const d = JSON.parse(new TextDecoder().decode(await vault.read(ref))) as EnforcementDecision;
     if (d.decision.cause === 'station-refused' && d.decision.refusal.reason === reason) return true;
@@ -113,7 +113,7 @@ async function refusedWith(vault: Vault, runId: RunId, reason: string): Promise<
 }
 
 /** Whether admission left anything for run `rig.runId`: run state, or a tree in the workspace store. */
-async function leftBehind(rig: LineRig, vault: Vault): Promise<string[]> {
+export async function leftBehind(rig: LineRig, vault: Vault): Promise<string[]> {
   const left: string[] = [];
   // The refusal's own decision is the one record admission leaves, so run state is asked for, not the run's directory (D-P14-01).
   // Only the store's own "no run state" is an absence; any other failure to read is not evidence of one (codex-7).

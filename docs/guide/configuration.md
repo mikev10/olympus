@@ -308,6 +308,40 @@ approves the merge reads them. The cost `create` prints counts every seat,
 and the security reviewer stays one seat. Neither the example policy nor the
 one `init` writes names a panel.
 
+A `reviewFamilies` key names the model families that may review. It binds
+every seat at `review`: the reviewer, each later seat of a panel, and the
+security reviewer. It binds the nightly reviewers too.
+
+```yaml
+reviewFamilies: [openai]
+```
+
+`create` refuses a run whose reviewer, at its starting tier or at a tier a
+risk class raises it to, would be of a family the list does not hold, and
+names the seat, the driver, the model, and its family. It does this before
+a base is taken or a model is paid for. `resume` refuses the same. Where a
+seat runs, at the tier it runs at, a seat whose driver resolves a family
+outside the list is refused without being called. A seat whose answer
+reports one is refused and not counted, and the run stops at `review`.
+With a panel, each panel family must be in the list, or the policy is
+refused when it loads. The list may not be empty and may not name a family
+twice. Left out, any family the host seats may review, as before. The
+example policy and the one `init` writes carry the key commented out.
+
+What the list does not do:
+
+- It refuses. It never seats a driver. A host whose reviewer is of a family
+  outside the list runs nothing until the host or the policy changes.
+- It does not make a review independent. A list that names the builder's
+  own family is a valid policy, and below L3 such a review is filled and
+  recorded at its grade, as it is without a list. The grade is still where
+  you learn whether another family reviewed.
+- It binds the seats at `review` and the nightly reviewers. It does not
+  bind the critics of a draft or of a plan, or the test drafter.
+- A family is what a driver declares. For an endpoint that is your own
+  declaration in the endpoint file, so the list is only as true as that
+  file.
+
 A change can be reviewed more deeply where it touches paths you mark as
 risky. `reviewPanel.seats` says how many of the panel's seats, seat one
 first, review a change that touches no class; left out, every seat does.

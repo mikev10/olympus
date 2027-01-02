@@ -286,6 +286,14 @@ export type StationRefusal =
    */
   | { ok: false; reason: 'panel-seat-family'; task: TaskId; seat: number; expected: ModelFamily; family: ModelFamily; message: string }
   /**
+   * A seat at `review` whose driver resolved, or whose result reported, a
+   * model of a family the policy's `reviewFamilies` does not hold
+   * (A-R101-03). `seat` is the kind of seat, `family` the one met, and
+   * `allowed` the list. The seat is not counted and the run does not
+   * advance (I5, I6).
+   */
+  | { ok: false; reason: 'review-family-not-allowed'; task: TaskId; seat: 'review' | 'security'; family: ModelFamily; allowed: readonly [ModelFamily, ...ModelFamily[]]; message: string }
+  /**
    * The exit from `review` with a panel record missing (A-R31-03): `tasks`
    * names each review task the policy's panel seats and the runtime holds no
    * panel record for; empty where the contract requires a panel and the

@@ -127,6 +127,49 @@ export function panelRefusal(
   return undefined;
 }
 
+/**
+ * Whether every seat at `review` the host would fill is of a family the
+ * policy's `reviewFamilies` allows, checked at admission before a base is
+ * taken or a model is paid for, and on a resume where the panel's check is
+ * (A-R101-02, I5). For each role the run seats at `review`, at its starting
+ * tier and at each tier a risk class can raise it to, the `reviewer` driver,
+ * which fills seat one and the security seat, and the driver of each later
+ * seat the policy's panel names, are asked for their model. A model whose
+ * declared family the list does not hold refuses the run, naming the seat
+ * as the host names it, the driver, the model, its family and the list; a
+ * seat with no driver, or a driver that cannot resolve the tier, is refused
+ * too, so this holds every seat it binds without resting on `panelRefusal`.
+ * The family is the one the driver declares, never read from its id or its
+ * model's name (I6). With no list it refuses nothing, and it never selects
+ * a driver. An escalation's tiers are held where the seat runs.
+ */
+export function reviewFamiliesRefusal(
+  policy: Policy, components: Pick<ComponentGraph, 'reviewer' | 'panel'>, reviewRoles: readonly RoleId[],
+): PolicyRefused | undefined {
+  const allowed = policy.reviewFamilies;
+  if (allowed === null) return undefined;
+  const seats = policy.reviewPanel === null ? 1 : policy.reviewPanel.families.length;
+  const list = allowed.map((f) => `'${f}'`).join(', ');
+  for (const role of reviewRoles) {
+    for (const at of [{ name: null, tier: startingTier(policy, role) }, ...raisedTiers(policy, role)]) {
+      const by = at.name === null ? '' : `risk class '${at.name}' raises role ${role} at review to the tier ${at.tier}, and `;
+      for (let seat = 1; seat <= seats; seat += 1) {
+        const name = seat === 1 ? 'reviewer' : `reviewer${String(seat)}`;
+        const driver = panelDriver(components, seat);
+        if (driver === undefined) return refused(role, `reviewFamilies allows ${list}, and the host names no driver for the seat '${name}'`);
+        const why = resolution(driver, at.tier);
+        if (why !== undefined) return refused(role, `${by}the host's '${name}' driver ${driver.id} cannot resolve the tier ${at.tier}: ${why}`);
+        const model = driver.resolveModel(at.tier);
+        if (!allowed.includes(model.family)) {
+          const seated = seat === 1 ? `'${name}' driver, which fills seat one and the security seat,` : `'${name}' driver`;
+          return refused(role, `${by}the host's ${seated} ${driver.id} resolves role ${role} to ${model.model} of the family '${model.family}', and reviewFamilies allows ${list}`);
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 /** The tier role `role` starts at at `review`, before any escalation or class. */
 function startingTier(policy: Policy, role: RoleId): ModelTier {
   const resolved = engine.resolveCapabilities(role, 'review', policy);

@@ -242,6 +242,8 @@ export class StrictPolicyEngine implements PolicyEngine {
       // On a null prototype, as the sensitive classes are: a class is read only as an own key (D-P3-11).
       riskClasses: frozen(Object.assign(Object.create(null) as Record<string, RiskClass>, Object.fromEntries(Object.entries(valid.riskClasses ?? {}).map(([name, c]) => [name, frozen({ ...c, paths: frozenCopy(c.paths) })])))),
       preview: valid.preview == null ? null : frozen({ ...valid.preview, serve: frozen<[string, ...string[]]>([...valid.preview.serve]) }),
+      // Absent, any family the host seats may review, as before R101 (A-R101-02).
+      reviewFamilies: valid.reviewFamilies == null ? null : frozenCopy(valid.reviewFamilies),
     });
   }
 

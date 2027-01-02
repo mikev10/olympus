@@ -302,6 +302,14 @@ function grade(task: TaskId, kind: 'review' | 'security', authors: readonly Seat
   return { ok: true, seat: { reviewer, authors: seated.seat.authors, independence: seated.seat.independence, level } };
 }
 
+/** Why a nightly seat of `model` is refused for the policy's `reviewFamilies`, or undefined where the policy names no list or the list holds its family. */
+function familyExcluded(policy: Pick<Policy, 'reviewFamilies'>, model: ModelIdentity, how: 'resolved' | 'named'): string | undefined {
+  const allowed = policy.reviewFamilies;
+  if (allowed === null || allowed.includes(model.family)) return undefined;
+  const what = how === 'resolved' ? 'the reviewer driver resolved' : "the reviewer's result names";
+  return `${what} ${model.model} of the family '${model.family}', and reviewFamilies allows ${allowed.map((f) => `'${f}'`).join(', ')}`;
+}
+
 /**
  * Seats the reviewer once. The role is compiled from the service's roles
  * directory and scoped by policy at `review` (I4); the seat is graded before
@@ -346,6 +354,9 @@ async function seatOnce(options: ReviewJobOptions, request: SeatRequest): Promis
   } catch (error) {
     return { ok: false, refusal: { part: 'seat', cause: 'seat-failed', detail: `the reviewer driver resolved no model: ${describe(error)}` }, review: { ...UNSEATED, role: roleVersion } };
   }
+  // The policy's list of reviewing families holds a nightly seat as it holds a run's (A-R101-02, decision 2).
+  const excluded = familyExcluded(request.policy, model, 'resolved');
+  if (excluded !== undefined) return { ok: false, refusal: { part: 'seat', cause: 'seat-refused', detail: excluded }, review: { ...UNSEATED, role: roleVersion } };
   const identity = (m: ModelIdentity): SeatIdentity => ({ role: roleVersion, driver: driver.provenanceId(), model: m });
   const planned = grade(task, request.kind, request.authors, identity(model), level);
   if (!planned.ok) return { ok: false, refusal: { part: 'seat', cause: 'seat-refused', detail: planned.detail }, review: { ...UNSEATED, role: roleVersion } };
@@ -412,6 +423,9 @@ async function seatOnce(options: ReviewJobOptions, request: SeatRequest): Promis
   }
   const claim = { narrative: result.claim.narrative, filesChanged: [...result.claim.filesChanged] };
   // The model the result names is graded too; it can lower the grade and never raise it, and never becomes the recorded identity (I2, I6).
+  // A seat whose result names a family the list does not allow is refused, and none of what it found is read (A-R101-02).
+  const reportedExcluded = familyExcluded(request.policy, result.model, 'named');
+  if (reportedExcluded !== undefined) return { ok: false, refusal: { part: 'seat', cause: 'seat-refused', detail: reportedExcluded }, review: { ...UNSEATED, ...read, seat: planned.seat, claim } };
   const reported = grade(task, request.kind, request.authors, identity(result.model), level);
   if (!reported.ok) return { ok: false, refusal: { part: 'seat', cause: 'seat-refused', detail: reported.detail }, review: { ...UNSEATED, ...read, seat: planned.seat, claim } };
   const independence: IndependenceGrade | 'no-author' = planned.seat.independence === 'no-author' || reported.seat.independence === 'no-author'

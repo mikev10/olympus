@@ -99,7 +99,7 @@ import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { movedStackProblems, readCarriedSpec, type CarriedFrom, type CarriedRead } from './carried-spec.js';
 import { suiteBindingProblems } from './verification.js';
-import { panelDriver, panelRefusal, panelsUncombined, reviewDriverOf } from './panel.js';
+import { panelDriver, panelRefusal, panelsUncombined, reviewDriverOf, reviewFamiliesRefusal } from './panel.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
 import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, takenAt, treeDigest, within, writeFiles, type LeftBehind, type Taken, type WorkspaceStore } from './workspace.js';
@@ -1575,6 +1575,9 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
   // A panel the host cannot fill as the policy names it is refused here, before a base is taken or a model is paid for (R31, I5).
   const unfilled = panelRefusal(policy.policy, req.components, named.review);
   if (unfilled !== undefined) return unfilled;
+  // A reviewer of a family the policy's list does not allow is refused here too, before a base is taken (A-R101-02, I5).
+  const excluded = reviewFamiliesRefusal(policy.policy, req.components, named.review);
+  if (excluded !== undefined) return excluded;
   // The trigger policy binds every run, a person's own included (D-A-TF-02): a person's run is `human`, by
   // the owner, at depth 0; a candidate's is its kind, its author's trust, and its lineage.
   const admittedAt = Date.now();
@@ -2225,7 +2228,9 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   // never seats one reviewer twice, or a seat the host cannot fill (R31, I5; codex-6, gemini-1). A run past review
   // seats no reviewer again, and one whose artifacts changed is refused for that on the line, before any seat runs.
   if (loaded.changed.length === 0 && !isBackward(state.station, 'review')) {
-    const unfilled = panelRefusal(policy, req.components, seatedRolesOf(loaded.graph, loaded.drafting.graphBound).review, STATION_CONTRACTS, state.reviews);
+    const roles = seatedRolesOf(loaded.graph, loaded.drafting.graphBound).review;
+    // The policy's list of reviewing families is held to the host's seats as admission held it (A-R101-02, I5).
+    const unfilled = panelRefusal(policy, req.components, roles, STATION_CONTRACTS, state.reviews) ?? reviewFamiliesRefusal(policy, req.components, roles);
     if (unfilled !== undefined) {
       await resumeRefused({ reason: 'policy-refused', station: unfilled.station, role: unfilled.role, refusal: unfilled.refusal });
       return unfilled;

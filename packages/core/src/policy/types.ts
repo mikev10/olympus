@@ -349,6 +349,17 @@ export interface PolicyDocument {
    * absent, as for `planning`.
    */
   preview?: PreviewGrant | null;
+  /**
+   * The model families that may fill a seat at `review` (A-R101-02): seat
+   * one, each later seat of a panel, and the security seat. One or more,
+   * none twice, compared as a driver declares them (I6). It only refuses: a
+   * run whose reviewer would be of another family is refused at admission,
+   * and a seat that resolves or reports one where it runs is refused there.
+   * It never selects a driver and changes no grade. Absent or null, any
+   * family the host seats may review, as before R101. Null is the resolved
+   * form's spelling of absent, as for `planning`.
+   */
+  reviewFamilies?: ModelFamily[] | null;
 }
 
 /**
@@ -384,6 +395,8 @@ export interface Policy {
   riskClasses: Record<RiskClassName, RiskClass>;
   /** What a person's view of a run's change is served by, or null where policy grants none; never undefined (A-R32-02). */
   preview: PreviewGrant | null;
+  /** The families that may fill a seat at `review`, or null where policy names none; never undefined (A-R101-02). */
+  reviewFamilies: ModelFamily[] | null;
 }
 
 export interface PolicyRefusal {
