@@ -230,3 +230,22 @@ test('a re-read counts only when it was read against the unit\'s squash commit (
   expect(result.rejected.rereads.map((r) => r.key)).toEqual([right]);
   expect(result.rejected.wrongCommit).toEqual([wrong]);
 });
+
+test('every finding table is read, a header with no rule row is listed, and a code span of two backticks keeps its pipe (codex-4, gemini-4, codex-8)', () => {
+  const text = [
+    '| Verdict | Outcome | Count |',
+    '|---|---|---|',
+    '| holds | fixed | 3 |',
+    '',
+    '| Finding | Verdict | Outcome |',
+    '|---|---|---|',
+    '| codex-1 | does not hold | rejected |',
+    '| codex-2 | ``a | b`` | rejected |',
+    '',
+    '| Finding | Verdict | Outcome |',
+    '| codex-3 | does not hold | rejected |',
+  ].join('\n');
+  const table = readTriage('2026-10-01-R1-one-triage.md', text);
+  expect(table.rows.filter((r) => r.outcome === 'rejected').map((r) => r.finding)).toEqual(['codex-1', 'codex-2']);
+  expect(table.unread).toEqual([{ line: 10, reason: 'a Verdict and Outcome header with no rule row under it' }]);
+});

@@ -33,22 +33,30 @@ export interface TriageTable {
 
 const NAME = /^\d{4}-\d{2}-\d{2}-([A-Z][0-9]+[a-z]?)-/;
 
-/** Splits a Markdown table row; a pipe in a backtick span or escaped is text. */
+/**
+ * Splits a Markdown table row. A pipe escaped with a backslash, or inside a
+ * code span, is text. A code span opens on a run of backticks and closes on a
+ * run of the same length, as CommonMark reads it (codex-8).
+ */
 export function cells(line: string): string[] | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith('|')) return null;
   const out: string[] = [];
   let current = '';
-  let inCode = false;
+  let fence = 0;
   for (let i = 1; i < trimmed.length; i += 1) {
     const ch = trimmed.charAt(i);
     if (ch === '\\' && trimmed.charAt(i + 1) === '|') {
       current += '|';
       i += 1;
     } else if (ch === '`') {
-      inCode = !inCode;
-      current += ch;
-    } else if (ch === '|' && !inCode) {
+      let run = 1;
+      while (trimmed.charAt(i + run) === '`') run += 1;
+      if (fence === 0) fence = run;
+      else if (fence === run) fence = 0;
+      current += '`'.repeat(run);
+      i += run - 1;
+    } else if (ch === '|' && fence === 0) {
       out.push(current.trim());
       current = '';
     } else {
@@ -59,6 +67,8 @@ export function cells(line: string): string[] | null {
   return out;
 }
 
+const isRule = (row: readonly string[]): boolean => row.length > 0 && row.every((c) => /^:?-{3,}:?$/.test(c));
+
 export function outcomeClass(text: string): OutcomeClass {
   const plain = text.replace(/[*_`]/g, '').trim();
   if (/^reject(ed)?\b/i.test(plain)) return 'rejected';
@@ -66,36 +76,43 @@ export function outcomeClass(text: string): OutcomeClass {
   return 'other';
 }
 
+/**
+ * Reads every table with a `Verdict` and an `Outcome` column, not only the
+ * first, so a summary table above the findings cannot hide them (codex-4,
+ * gemini-4). A header with no rule row under it is listed and not read.
+ */
 export function readTriage(file: string, text: string): TriageTable {
   const unit = NAME.exec(file)?.[1] ?? null;
   const lines = text.split(/\r?\n/);
   const rows: TriageRow[] = [];
   const unread: UnreadRow[] = [];
-  let header = -1;
+  let tables = 0;
   for (let i = 0; i < lines.length; i += 1) {
-    const row = cells(lines[i] ?? '');
-    if (row === null) continue;
-    const verdict = row.findIndex((c) => /^verdict$/i.test(c));
-    const outcome = row.findIndex((c) => /^outcome$/i.test(c));
-    if (verdict >= 0 && outcome >= 0) {
-      header = i;
-      break;
-    }
-  }
-  if (header < 0) return { file, unit, rows, unread: [{ line: 0, reason: 'no table with a Verdict and an Outcome column' }] };
-  const head = cells(lines[header] ?? '') ?? [];
-  const verdictAt = head.findIndex((c) => /^verdict$/i.test(c));
-  const outcomeAt = head.findIndex((c) => /^outcome$/i.test(c));
-  // The line after the header is the rule; the table ends at the first line that is not a row.
-  for (let i = header + 2; i < lines.length; i += 1) {
-    const row = cells(lines[i] ?? '');
-    if (row === null) break;
-    if (row.length !== head.length) {
-      unread.push({ line: i + 1, reason: `the row has ${String(row.length)} cells, the header ${String(head.length)}` });
+    const head = cells(lines[i] ?? '');
+    if (head === null) continue;
+    const verdictAt = head.findIndex((c) => /^verdict$/i.test(c));
+    const outcomeAt = head.findIndex((c) => /^outcome$/i.test(c));
+    if (verdictAt < 0 || outcomeAt < 0) continue;
+    tables += 1;
+    const rule = cells(lines[i + 1] ?? '');
+    if (rule === null || !isRule(rule)) {
+      unread.push({ line: i + 1, reason: 'a Verdict and Outcome header with no rule row under it' });
       continue;
     }
-    const outcomeText = row[outcomeAt] ?? '';
-    rows.push({ line: i + 1, finding: row[0] ?? '', verdict: row[verdictAt] ?? '', outcomeText, outcome: outcomeClass(outcomeText) });
+    let j = i + 2;
+    for (; j < lines.length; j += 1) {
+      const row = cells(lines[j] ?? '');
+      if (row === null) break;
+      if (row.length !== head.length) {
+        unread.push({ line: j + 1, reason: `the row has ${String(row.length)} cells, the header ${String(head.length)}` });
+        continue;
+      }
+      const verdict = row[verdictAt] ?? '';
+      const outcomeText = row[outcomeAt] ?? '';
+      rows.push({ line: j + 1, finding: row[0] ?? '', verdict, outcomeText, outcome: outcomeClass(outcomeText) });
+    }
+    i = j - 1;
   }
+  if (tables === 0) unread.push({ line: 0, reason: 'no table with a Verdict and an Outcome column' });
   return { file, unit, rows, unread };
 }
