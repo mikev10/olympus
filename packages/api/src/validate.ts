@@ -156,7 +156,19 @@ export type RequestProblemCode =
   /** A `reproduces` declaration that is not `true`, or not beside `onBase: 'fails'` (A-R16-04). */
   | 'not-true' | 'not-fails'
   /** A bug-fix test draft with no required check declaring that it reproduces the defect (A-R16-04). */
-  | 'no-reproduction';
+  | 'no-reproduction'
+  /**
+   * Why a spec cannot be carried from the earlier run a request names (R74):
+   * `not-a-run` is a name that is not `{ from: <run id> }`; `same-run` names
+   * this run; `unknown-run` one this Vault does not hold; `not-drafted` one
+   * whose spec was supplied; `carried` one that carried its own; `bug-fix` a
+   * bug-fix run; `not-locked` one with no approved spec; `not-a-person` a spec
+   * the policy approved; `not-the-lock` a store that does not hold what the
+   * lock names; `not-a-spec-draft` an approved draft that is not a spec's four
+   * files, each parsing; `stack-moved` a base whose derived facts differ from
+   * the carried run requirements.
+   */
+  | 'not-a-run' | 'same-run' | 'unknown-run' | 'not-drafted' | 'carried' | 'bug-fix' | 'not-locked' | 'not-a-person' | 'not-the-lock' | 'not-a-spec-draft' | 'stack-moved';
 
 export interface RequestProblem {
   /** The field, as a path into the request or an artifact: `graph.tasks[1].dependsOn[0]`. */
@@ -286,9 +298,18 @@ function artifactProblems(artifacts: unknown, report: Report): void {
     if (seen.has(path)) report(at, 'duplicate', `${at}: '${path}' is listed twice`);
     seen.add(path);
   };
+  // A spec carried from an earlier run is named by that run alone: `{ from: <run id> }`, and nothing beside it (R74).
+  const carried = typeof a.spec === 'object' && a.spec !== null && !Array.isArray(a.spec);
+  if (carried) {
+    const named = a.spec as Record<string, unknown>;
+    const keys = Object.keys(named);
+    if (keys.length !== 1 || keys[0] !== 'from' || typeof named.from !== 'string' || !RUN_ID.test(named.from)) {
+      report('artifacts.spec', 'not-a-run', `artifacts.spec names an earlier run as { from: <run id> }, the id matching ${String(RUN_ID)}, and nothing else`);
+    }
+  }
   for (const list of ['spec', 'acceptanceTests'] as const) {
     const paths = a[list];
-    if (paths === 'draft') continue;
+    if (paths === 'draft' || (list === 'spec' && carried)) continue;
     if (!Array.isArray(paths) || paths.length === 0) {
       report(`artifacts.${list}`, 'missing', `artifacts.${list} must name at least one file; nothing locked is not a lock`);
       continue;
@@ -324,6 +345,8 @@ function artifactProblems(artifacts: unknown, report: Report): void {
           report(`artifacts.specParts.${key}`, 'not-applicable', `artifacts.specParts.${key} is not a part a spec carries: security, runRequirements, and questions are`);
         } else if (a.spec === 'draft') {
           report(`artifacts.specParts.${key}`, 'not-applicable', `artifacts.specParts.${key} is named for a drafted spec, whose parts are drafted with it`);
+        } else if (carried) {
+          report(`artifacts.specParts.${key}`, 'not-applicable', `artifacts.specParts.${key} is named for a carried spec, whose parts come with it from the run that drafted it`);
         } else if (p[key] !== undefined) {
           one(`artifacts.specParts.${key}`, p[key]);
           named.add(key);
@@ -331,7 +354,7 @@ function artifactProblems(artifacts: unknown, report: Report): void {
       }
     }
   }
-  if (testsDrafted && a.spec !== 'draft' && !named.has('runRequirements')) {
+  if (testsDrafted && a.spec !== 'draft' && !carried && !named.has('runRequirements')) {
     report('artifacts.specParts.runRequirements', 'missing', 'drafted acceptance tests need the spec\'s run-requirements part: it is the test drafter\'s only view of the repository');
   }
 }

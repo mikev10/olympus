@@ -212,7 +212,7 @@ node scripts/unit-status.ts
 | <!-- R72 --> | | | | |
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | done |
 | <!-- R73 --> | | | | |
-| R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | **open** |
+| R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | done |
 | <!-- R74 --> | | | | |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
 | <!-- R75 --> | | | | |

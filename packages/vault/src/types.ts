@@ -665,6 +665,27 @@ export type AdmittedSet =
   | { readonly source: 'drafted' };
 
 /**
+ * A spec carried from an earlier run of this Vault (A-R74-02): the spec a
+ * person approved there, read from that run's draft record and admitted
+ * byte for byte at this run's own draft paths. `from` is the run that
+ * drafted it; `lockSha256` the hash of that run's draft lock record, whose
+ * approval names a person; `draft` the approved draft. `files` is the spec
+ * file as admitted here, and its three parts are in `specParts`, as a
+ * supplied spec's are. Nothing of the earlier run but these bytes is
+ * carried: no approval, no notes, no intent (I4, I7).
+ */
+export interface CarriedSpec {
+  readonly source: 'carried';
+  readonly from: RunId;
+  readonly lockSha256: string;
+  readonly draft: DraftRef;
+  readonly files: readonly AdmittedArtifact[];
+}
+
+/** The spec as admitted: supplied, drafted, or carried from an earlier run (A-R74-02). The acceptance tests are never carried. */
+export type AdmittedSpec = AdmittedSet | CarriedSpec;
+
+/**
  * The acceptance manifest: the checks of the acceptance tests, beside the
  * rest of the verification manifest (R19). Supplied as a file, drafted with
  * drafted tests, or `none` where the verification manifest holds every check
@@ -897,7 +918,7 @@ export interface AdmissionRecord {
    */
   readonly roles: readonly CompiledRole[];
   readonly artifacts: {
-    readonly spec: AdmittedSet;
+    readonly spec: AdmittedSpec;
     readonly acceptanceTests: AdmittedSet;
     /** Drafted exactly when the acceptance tests are (R19). */
     readonly acceptanceManifest: AdmittedManifest;
@@ -910,6 +931,8 @@ export interface AdmissionRecord {
      * Each part of a supplied spec, locked with it at `spec`, or `null` where
      * it was not admitted: `spec` then refuses a missing security part (R17).
      * All null for a drafted spec, whose parts are drafted with it (R19).
+     * A carried spec's are the parts the earlier run's lock named, admitted
+     * at this run's draft paths (A-R74-02).
      */
     readonly specParts: {
       readonly security: AdmittedArtifact | null;
