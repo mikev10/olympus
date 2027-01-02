@@ -249,3 +249,16 @@ test('every finding table is read, a header with no rule row is listed, and a co
   expect(table.rows.filter((r) => r.outcome === 'rejected').map((r) => r.finding)).toEqual(['codex-1', 'codex-2']);
   expect(table.unread).toEqual([{ line: 10, reason: 'a Verdict and Outcome header with no rule row under it' }]);
 });
+
+test('a finding that does not hold, with no action taken, is rejected, and "not rejected" is not (codex-9, gemini-3)', () => {
+  expect(outcomeClass('none', 'does not hold')).toBe('rejected');
+  expect(outcomeClass('no change (D-R69-05 states it)', 'does not hold as a defect')).toBe('rejected');
+  expect(outcomeClass('noted', 'no defect')).toBe('rejected');
+  expect(outcomeClass('none for links; the rest join #321', 'does not hold for links; holds for the rest')).toBe('rejected-in-part');
+  expect(outcomeClass('none', 'holds')).toBe('other');
+  expect(outcomeClass('a test added with this triage', 'does not hold')).toBe('other');
+  expect(outcomeClass('Declined')).toBe('rejected');
+  expect(outcomeClass("won't fix")).toBe('rejected');
+  expect(outcomeClass('fixed; not rejected')).toBe('other');
+  expect(outcomeClass('fixed, the rest dismissed')).toBe('rejected-in-part');
+});

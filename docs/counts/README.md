@@ -56,11 +56,14 @@ carries `git revert`'s own line for the squash commit, or quotes its subject.
 person checks each pick and records `caused` or `not-caused`.
 
 **What triage rejected.** The finding table of every `*-triage.md` under
-`docs/reviews/` is read: the first table with a `Verdict` and an `Outcome`
-column. A row whose outcome starts with "reject" is rejected whole. A row
-whose outcome says "reject" anywhere else is rejected in part. A row with the
-wrong number of cells, a second row of the same name, and a record with no
-such table are listed and not read. One rejected finding in eight is picked.
+`docs/reviews/` is read: every table with a `Verdict` and an `Outcome`
+column. A row whose outcome starts with "reject", "declined", "dismissed" or
+"won't fix" is rejected whole; one that says so anywhere else is rejected in
+part, and "not rejected" is not a rejection. A row whose verdict says the
+finding does not hold, and whose outcome is "none", "no change" or "noted",
+is rejected too. A row with the wrong number of cells, a header with no rule
+row under it, a second row of the same name, and a record with no such table
+are listed and not read. One rejected finding in eight is picked.
 Each pick is read again against the unit's squash commit by a reader that
 did not make the first call. The reader is told the finding's id, the reply
 it is in and the commit, and is told not to read the triage, the decision

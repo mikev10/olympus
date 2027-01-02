@@ -69,11 +69,24 @@ export function cells(line: string): string[] | null {
 
 const isRule = (row: readonly string[]): boolean => row.length > 0 && row.every((c) => /^:?-{3,}:?$/.test(c));
 
-export function outcomeClass(text: string): OutcomeClass {
+const REJECT_WORD = /\b(?:reject(?:ed)?|declined?|dismissed|won't fix|will not fix)\b/i;
+const NOT_REJECTED = /\bnot\s+(?:reject(?:ed)?|declined?|dismissed)\b/i;
+const NEGATIVE_VERDICT = /^(?:does not hold|doesn't hold|not a defect|no defect|not a finding)\b/i;
+const NO_ACTION = /^(?:none|no change|no action|noted|n\/a|\u2014|\u2013|-)(?=$|[\s,.;:(])/i;
+
+/**
+ * Classes a row's outcome, reading its verdict too. A finding that does not
+ * hold, with no action taken, was rejected even where its outcome says only
+ * "none" (codex-9, gemini-3). "Not rejected" is not a rejection.
+ */
+export function outcomeClass(text: string, verdict = ''): OutcomeClass {
   const plain = text.replace(/[*_`]/g, '').trim();
-  if (/^reject(ed)?\b/i.test(plain)) return 'rejected';
-  if (/\breject(ed)?\b/i.test(plain)) return 'rejected-in-part';
-  return 'other';
+  const judged = verdict.replace(/[*_`]/g, '').trim();
+  if (NEGATIVE_VERDICT.test(judged) && NO_ACTION.test(plain)) return plain.includes(';') ? 'rejected-in-part' : 'rejected';
+  const without = plain.replace(new RegExp(NOT_REJECTED.source, 'gi'), '');
+  const at = without.search(REJECT_WORD);
+  if (at < 0) return 'other';
+  return at === 0 ? 'rejected' : 'rejected-in-part';
 }
 
 /**
@@ -109,7 +122,7 @@ export function readTriage(file: string, text: string): TriageTable {
       }
       const verdict = row[verdictAt] ?? '';
       const outcomeText = row[outcomeAt] ?? '';
-      rows.push({ line: j + 1, finding: row[0] ?? '', verdict, outcomeText, outcome: outcomeClass(outcomeText) });
+      rows.push({ line: j + 1, finding: row[0] ?? '', verdict, outcomeText, outcome: outcomeClass(outcomeText, verdict) });
     }
     i = j - 1;
   }
