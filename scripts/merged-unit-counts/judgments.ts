@@ -77,37 +77,53 @@ function oneOf<T extends string>(value: Obj, path: string, field: string, allowe
   return v as T;
 }
 
-function each<T>(root: Obj, name: string, read: (value: Obj, path: string) => T): Record<string, T> {
+/** Refuses a field the entry's class does not have, so a misspelt field is never dropped silently. */
+function only(value: Obj, path: string, allowed: readonly string[]): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new Error(`judgments: ${path}.${key} is not a field of this entry`);
+  }
+}
+
+function each<T>(root: Obj, name: string, fields: readonly string[], read: (value: Obj, path: string) => T): Record<string, T> {
   const out: Record<string, T> = {};
   for (const [key, value] of Object.entries(section(root, name))) {
     const path = `${name}.${key}`;
     if (!isObj(value)) throw new Error(`judgments: ${path} is not an object`);
+    only(value, path, fields);
     out[key] = read(value, path);
   }
   return out;
 }
 
+const SECTIONS = ['rereads', 'comments', 'reversals', 'escapeChecks'] as const;
+
 export function parseJudgments(text: string): Judgments {
   const root: unknown = JSON.parse(text);
   if (!isObj(root)) throw new Error('judgments: the file is not an object');
+  for (const key of Object.keys(root)) {
+    if (!(SECTIONS as readonly string[]).includes(key)) throw new Error(`judgments: ${key} is not a section of the file`);
+  }
   return {
-    rereads: each(root, 'rereads', (v, p) => ({
+    rereads: each(root, 'rereads', ['holds', 'reader', 'commit', 'reason'], (v, p) => ({
       holds: oneOf(v, p, 'holds', ['holds', 'holds-in-part', 'does-not-hold'] as const),
       reader: str(v, p, 'reader'),
       commit: str(v, p, 'commit'),
       reason: str(v, p, 'reason'),
     })),
-    comments: each(root, 'comments', (v, p) => {
+    comments: each(root, 'comments', ['kind', 'outcome', 'evidence'], (v, p) => {
       const kind = oneOf(v, p, 'kind', ['question', 'status'] as const);
       const evidence = str(v, p, 'evidence');
-      if (kind === 'status') return { kind, evidence };
+      if (kind === 'status') {
+        only(v, p, ['kind', 'evidence']);
+        return { kind, evidence };
+      }
       return { kind, outcome: oneOf(v, p, 'outcome', ['as-recommended', 'otherwise', 'no-answer-recorded'] as const), evidence };
     }),
-    reversals: each(root, 'reversals', (v, p) => ({
+    reversals: each(root, 'reversals', ['by', 'evidence'], (v, p) => ({
       by: oneOf(v, p, 'by', ['maintainer-at-gate', 'maintainer-elsewhere', 'session', 'not-a-reversal'] as const),
       evidence: str(v, p, 'evidence'),
     })),
-    escapeChecks: each(root, 'escapeChecks', (v, p) => ({
+    escapeChecks: each(root, 'escapeChecks', ['verdict', 'by', 'note'], (v, p) => ({
       verdict: oneOf(v, p, 'verdict', ['caused', 'not-caused'] as const),
       by: str(v, p, 'by'),
       note: str(v, p, 'note'),

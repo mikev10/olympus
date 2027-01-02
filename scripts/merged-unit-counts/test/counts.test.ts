@@ -202,3 +202,10 @@ test('a comment that closes an issue by hand names the unit or the pull request 
   expect(closingNamed('Closed: see #423 for the change.')).toBe('#423');
   expect(closingNamed('Not planned.')).toBeNull();
 });
+
+test('the judgments file refuses a section or a field it does not know (gemini-15)', () => {
+  const base = { rereads: {}, comments: {}, reversals: {}, escapeChecks: {} };
+  expect(() => parseJudgments(JSON.stringify({ ...base, bogus: {} }))).toThrow(/bogus/);
+  expect(() => parseJudgments(JSON.stringify({ ...base, rereads: { k: { holds: 'holds', reader: 'x', commit: 'y', reason: 'z', extra: 1 } } }))).toThrow(/rereads\.k\.extra/);
+  expect(() => parseJudgments(JSON.stringify({ ...base, comments: { 7: { kind: 'status', outcome: 'as-recommended', evidence: 'e' } } }))).toThrow(/comments\.7\.outcome/);
+});
