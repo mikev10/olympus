@@ -12,8 +12,19 @@ import { parseJudgments } from './judgments.ts';
 import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
 import { readTriage, type TriageTable } from './triage-table.ts';
 
-/** The overnight lanes' comments start with this (D-R124-01, choice 2). */
-export const COMMENT_PREFIX = 'Overnight';
+/**
+ * The overnight lanes' comments start with "Overnight" (D-R124-01, choice 2).
+ * Markdown around the word, as in `**Overnight:**`, `> Overnight` or a
+ * heading, does not hide one (codex-6, gemini-8). The same pattern runs in
+ * `gh`'s jq has no lookahead, so it fetches on the looser
+ * `COMMENT_FETCH` and this check runs on what it returns.
+ */
+export const COMMENT_START = /^[\s#*_>`-]*overnight(?![a-z])/i;
+const COMMENT_FETCH = '^[\\s#*_>`-]*overnight';
+
+export function startsOvernight(body: string): boolean {
+  return COMMENT_START.test(body);
+}
 /** D-TOOLING-09 (`100ba95c`): from this day a unit records its choices and goes on without asking. */
 export const CUTOFF = '2026-10-26T00:00:00Z';
 
@@ -138,9 +149,12 @@ function commits(ref: string): CommitRecord[] {
 }
 
 function comments(repo: string): CommentRecord[] {
-  const jq = `.[] | select(.body | startswith("${COMMENT_PREFIX}")) | {id, issue: (.issue_url | split("/") | last | tonumber), createdAt: .created_at, firstLine: (.body | split("\\n") | .[0])}`;
+  const jq = `.[] | select(.body | test(${JSON.stringify(COMMENT_FETCH)}; "i")) | {id, issue: (.issue_url | split("/") | last | tonumber), createdAt: .created_at, body}`;
   return run('gh', ['api', '--paginate', `repos/${repo}/issues/comments?per_page=100`, '--jq', jq])
-    .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as CommentRecord);
+    .split('\n').filter((l) => l !== '')
+    .map((l) => JSON.parse(l) as { id: number; issue: number; createdAt: string; body: string })
+    .filter((c) => startsOvernight(c.body))
+    .map((c) => ({ id: c.id, issue: c.issue, createdAt: c.createdAt, firstLine: c.body.trimStart().split(/\r?\n/)[0] ?? '' }));
 }
 
 export const JUDGMENTS = 'docs/counts/judgments.json';

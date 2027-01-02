@@ -11,6 +11,7 @@ import { count } from '../count.ts';
 import { render } from '../render.ts';
 import type { Inputs, IssueRecord } from '../records.ts';
 import { emptyJudgments, parseJudgments } from '../judgments.ts';
+import { startsOvernight } from '../collect.ts';
 
 test('a pick never moves when records are added, and the rate holds', () => {
   const keys = Array.from({ length: 4000 }, (_, i) => `k${String(i)}`);
@@ -295,4 +296,9 @@ test('a merged unit with no triage or decision record, an unlisted tag and a mis
   const text = render(result);
   expect(text).toContain('| Merged units with no triage record, or no decision record | 1, 1 |');
   expect(text).toContain('- `reviewed/*` tags that `STATUS.md` lists as no unit, in no count: reviewed/TOOLING.');
+});
+
+test('a stop is found with Markdown around the word, and not inside a sentence (codex-6, gemini-8)', () => {
+  for (const body of ['Overnight: lane 2 stopped.', '**Overnight:** lane 2 stopped.', '> Overnight: stopped', '## Overnight stop', '  overnight run stopped', '_Overnight_: x']) expect(startsOvernight(body)).toBe(true);
+  for (const body of ['The overnight lane stopped.', 'Overnightly', 'Re: Overnight']) expect(startsOvernight(body)).toBe(false);
 });

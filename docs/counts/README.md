@@ -84,7 +84,8 @@ or `holds-in-part`.
 `Overnight`. The unit's entry names the phrase `Overnight unit run stopped`,
 but only three comments use it. The lanes write the same stops as
 `Overnight:` and `Overnight (lane 1, ...)`, so the prefix is the shorter one
-(D-R124-01, choice 2). Each comment is classed by hand. A `question` stops on
+(D-R124-01, choice 2). Markdown before the word (`**Overnight:**`,
+`> Overnight`, a heading) and its case do not hide a comment. Each comment is classed by hand. A `question` stops on
 a choice and carries a recommendation. A `status` asks for no choice. Each
 question then gets the answer the record shows: `as-recommended`,
 `otherwise`, or `no-answer-recorded`. Decision entries are the `## D-<id>-NN`
