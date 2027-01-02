@@ -687,7 +687,22 @@ function draftProblem(r: unknown): string | undefined {
   if (!isPathCodes(r.problems)) return 'its problems are not paths and codes';
   if (!isModel(r.model)) return 'it names no model the drafter ran on';
   if (!isRoleVersion(r.role)) return 'it names no role and version the drafter ran under';
+  if (r.stackFacts !== undefined) {
+    if (r.station !== 'spec') return 'it holds stack facts, which only a spec draft derives';
+    if (!isStackFacts(r.stackFacts)) return 'its stack facts are not a framework, a test command and a test directory, each derived or null';
+  }
   return undefined;
+}
+
+/** R138: the three facts a spec draft's base gave, each a value of its kind or null, and nothing else. */
+function isStackFacts(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value).sort();
+  if (keys.length !== 3 || keys[0] !== 'framework' || keys[1] !== 'testCommand' || keys[2] !== 'testDirectory') return false;
+  const text = (v: unknown): boolean => v === null || (typeof v === 'string' && v !== '');
+  const command = value.testCommand;
+  return text(value.framework) && text(value.testDirectory)
+    && (command === null || (Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === 'string')));
 }
 
 /** R19: a critic's result, whole: a binding result is of another family, and an unreadable one carries a finding (I5). */

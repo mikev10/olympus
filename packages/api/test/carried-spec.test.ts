@@ -43,7 +43,12 @@ interface Shape {
   readonly digest?: string;
   /** The files the lock names, by name, in place of the draft's. */
   readonly lockNames?: readonly string[];
+  /** The draft record's stack facts; `'absent'` for a record stored before R138. Defaults to the facts `REQUIREMENTS` was laid out over. */
+  readonly stackFacts?: unknown;
 }
+
+/** The facts the runtime derived from run A's base, which `REQUIREMENTS` holds. */
+const DERIVED = { framework: REQUIREMENTS.framework, testCommand: REQUIREMENTS.testCommand, testDirectory: REQUIREMENTS.testDirectory };
 
 /** A store holding one run, A, whose spec was drafted and locked as `shape` says, read through the two calls the check makes. */
 function storeOf(shape: Shape = {}): Vault {
@@ -60,7 +65,8 @@ function storeOf(shape: Shape = {}): Vault {
     return { path, sha256: sha256(bytes), base64: (path === shape.forged ? Buffer.from('# not what a person approved\n') : bytes).toString('base64') };
   });
   const digest = shape.digest ?? draftDigest(files);
-  const record = { runId: A, station: 'spec', attempt: 1, sha256: digest, files, discarded: [], problems: [], collectedBy: 'runtime' } as unknown as DraftRecord;
+  const facts = shape.stackFacts === undefined ? DERIVED : shape.stackFacts;
+  const record = { runId: A, station: 'spec', attempt: 1, sha256: digest, files, discarded: [], problems: [], ...(facts === 'absent' ? {} : { stackFacts: facts }), collectedBy: 'runtime' } as unknown as DraftRecord;
   const draftRef = put('draft', record);
   const omitted = new Set((shape.lockOmits ?? []).map((name) => `.drafts/${A}/${name}`));
   const lock: DraftLockRecord = {
@@ -109,6 +115,10 @@ describe('a carried spec, read from the earlier run (R74)', () => {
       expect(file.admitted.sha256).toBe(sha256(PARTS[name] ?? ''));
     }
     expect(carried.requirements.testDirectory).toBe('tests');
+    expect(carried.derived).toEqual(DERIVED);
+    const legacy = await readCarriedSpec(storeOf({ stackFacts: 'absent' }), B, A);
+    if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
+    expect(legacy.carried.derived).toBeNull();
   });
 
   it('refuses each reason with a message naming the earlier run and the reason', async () => {
@@ -130,6 +140,14 @@ describe('a carried spec, read from the earlier run (R74)', () => {
       ['a missing part', storeOf({ files: { 'spec.md': PARTS['spec.md'] ?? '' } }), A, 'not-a-spec-draft', /holds no ".drafts\/run-a\/security.json"/],
       ['an empty spec', storeOf({ files: { ...PARTS, 'spec.md': ' \n' } }), A, 'not-a-spec-draft', /approved spec is empty/],
       ['a part that does not parse', storeOf({ files: { ...PARTS, 'run-requirements.json': '{}' } }), A, 'not-a-spec-draft', /approved draft: runRequirements/],
+      ...([
+        ['stack facts that are not an object', 'vitest'],
+        ['stack facts missing a field', { framework: 'vitest', testCommand: null }],
+        ['stack facts with a field of none', { ...DERIVED, extra: 1 }],
+        ['an empty test command', { ...DERIVED, testCommand: [] }],
+        ['a test command that is not text', { ...DERIVED, testCommand: ['npx', 1] }],
+        ['an empty framework', { ...DERIVED, framework: '' }],
+      ] as const).map(([what, facts]) => [what, storeOf({ stackFacts: facts }), A, 'not-the-lock', /stack facts are not a framework, a test command and a test directory/] as const),
     ];
     for (const [what, vault, from, code, message] of cases) {
       const runId = what === 'this run' ? A : B;
@@ -159,13 +177,11 @@ describe('a carried spec, read from the earlier run (R74)', () => {
 });
 
 describe('a carried spec over a base whose stack has moved (R74, check nine)', () => {
-  it('names each derived fact that differs from the carried run requirements, and none where the base derives the same or nothing', async () => {
+  it('names each derived fact that differs from the carried run requirements, and none where the base derives the same', async () => {
     const outcome = await readCarriedSpec(storeOf(), B, A);
     if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
-    const same = { framework: REQUIREMENTS.framework, testCommand: REQUIREMENTS.testCommand, testDirectory: REQUIREMENTS.testDirectory };
-    expect(stackMovedProblems(NO_STACK_FACTS, outcome.carried)).toEqual([]);
+    const same = DERIVED;
     expect(stackMovedProblems(same, outcome.carried)).toEqual([]);
-    expect(stackMovedProblems({ ...same, testDirectory: null }, outcome.carried)).toEqual([]);
     const moved = stackMovedProblems({ ...same, testDirectory: 'spec' }, outcome.carried);
     expect(moved).toEqual([{
       path: 'artifacts.spec.from',
@@ -175,10 +191,49 @@ describe('a carried spec over a base whose stack has moved (R74, check nine)', (
     const both = stackMovedProblems({ framework: 'jest', testCommand: ['npx', 'jest'], testDirectory: 'tests' }, outcome.carried);
     expect(both.map((p) => p.message.split(' ')[6])).toEqual(['testCommand', 'framework']);
     // A part the drafter laid out itself, over a base that derived nothing, holding the values a new base derives: the runtime would write other bytes, so every field it writes is named.
-    const own = await readCarriedSpec(storeOf({ files: { ...PARTS, 'run-requirements.json': JSON.stringify(REQUIREMENTS) } }), B, A);
+    const own = await readCarriedSpec(storeOf({ files: { ...PARTS, 'run-requirements.json': JSON.stringify(REQUIREMENTS) }, stackFacts: NO_STACK_FACTS }), B, A);
     if (!own.ok) throw new Error(JSON.stringify(own.problems));
     expect(stackMovedProblems(same, own.carried).map((p) => p.message.split(' ')[6])).toEqual(['testCommand', 'framework', 'testDirectory']);
     expect(stackMovedProblems(NO_STACK_FACTS, own.carried)).toEqual([]);
+  });
+});
+
+describe('a carried spec over a base that derives no fact the earlier base derived (R138, check nine)', () => {
+  const fieldsOf = (problems: ReadonlyArray<{ code: string; message: string }>, code: string): string[] =>
+    problems.filter((p) => p.code === code).map((p) => /derived (\w+) /.exec(p.message)?.[1] ?? p.message);
+
+  it('names each fact the earlier base derived and the new one does not, with what the earlier base derived', async () => {
+    const outcome = await readCarriedSpec(storeOf(), B, A);
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
+    const none = stackMovedProblems(NO_STACK_FACTS, outcome.carried);
+    expect(none.every((p) => p.code === 'stack-moved' && p.path === 'artifacts.spec.from')).toBe(true);
+    expect(fieldsOf(none, 'stack-moved')).toEqual(['testCommand', 'framework', 'testDirectory']);
+    const noSuite = stackMovedProblems({ ...DERIVED, testDirectory: null }, outcome.carried);
+    expect(noSuite).toEqual([{
+      path: 'artifacts.spec.from',
+      code: 'stack-moved',
+      message: 'run run-a\'s base derived testDirectory "tests", and the new base derives none: the repository has moved since the spec was approved, so draft it again',
+    }]);
+  });
+
+  it('admits a fact neither base derives, and one only the new base derives that the part already holds', async () => {
+    const some = await readCarriedSpec(storeOf({ stackFacts: { ...DERIVED, testDirectory: null } }), B, A);
+    if (!some.ok) throw new Error(JSON.stringify(some.problems));
+    expect(stackMovedProblems({ ...DERIVED, testDirectory: null }, some.carried)).toEqual([]);
+    expect(stackMovedProblems(DERIVED, some.carried)).toEqual([]);
+  });
+
+  it('admits a record stored before R138 only over a base that derives all three facts, and refuses it otherwise with its own reason', async () => {
+    const legacy = await readCarriedSpec(storeOf({ stackFacts: 'absent' }), B, A);
+    if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
+    expect(stackMovedProblems(DERIVED, legacy.carried)).toEqual([]);
+    // R74's comparison still reads every field the new base derives.
+    expect(fieldsOf(stackMovedProblems({ ...DERIVED, testDirectory: 'spec' }, legacy.carried), 'stack-moved')).toHaveLength(1);
+    for (const facts of [NO_STACK_FACTS, { ...DERIVED, testDirectory: null }]) {
+      const got = stackMovedProblems(facts, legacy.carried);
+      expect(got.map((p) => p.code)).toEqual(['stack-unrecorded']);
+      expect(got[0]?.message).toMatch(/^run run-a's draft record does not hold what its base derived, .* the new base derives no .*testDirectory/);
+    }
   });
 });
 

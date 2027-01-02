@@ -150,7 +150,17 @@ these holds:
 - the test framework, test command and test directory the runtime derives
   from the new base are the ones the carried run requirements name. Where
   one has moved, the refusal names it; draft the spec again with
-  `--draft-spec`.
+  `--draft-spec`;
+- each of those facts the earlier run's base gave, the new base gives too.
+  A new base with no supported test framework, or one that keeps its
+  framework and has no test left, is refused as `stack-moved`, naming the
+  field and what the earlier base gave, since the carried run requirements
+  still describe the earlier repository. Where neither base gives a fact,
+  the earlier run's drafter wrote it and nothing has moved;
+- for an earlier run drafted before Olympus recorded what its base gave,
+  the new base gives all three facts. Otherwise the run is refused as
+  `stack-unrecorded`: the earlier record cannot say whether the repository
+  has moved, so draft the spec again.
 
 Nothing else of the earlier run is carried: not its intent, its critic's
 findings, notes on a rejected draft, its tests, its plan or its approvals.

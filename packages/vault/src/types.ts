@@ -824,7 +824,28 @@ export interface DraftRecord {
   /** The model the runtime resolved the drafter's call to (I2). */
   readonly model: ModelIdentity;
   readonly role: RoleVersion;
+  /**
+   * A spec draft's: the facts the runtime derived from the base and wrote
+   * over its run-requirements part, each null where the base gave none
+   * (R138). A spec carried to another base is held to them. Absent on a
+   * test-design or plan draft, and on a spec draft stored before R138,
+   * which cannot say what its base derived (I5).
+   */
+  readonly stackFacts?: DraftStackFacts;
   readonly collectedBy: 'runtime';
+}
+
+/**
+ * The three facts about a repository the runtime derives from a base and
+ * writes over a drafted run-requirements part (R60): the test framework as
+ * its adapter names it, the command that runs it, and the directory its
+ * suites live in. Each is null where the base gave none. Never a drafter's
+ * account (I2).
+ */
+export interface DraftStackFacts {
+  readonly framework: string | null;
+  readonly testCommand: readonly [string, ...string[]] | null;
+  readonly testDirectory: string | null;
 }
 
 /**

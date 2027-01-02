@@ -71,7 +71,7 @@ export async function admitCarried(r: DraftingRig, runId: string, from: string, 
   return admitRun(await r.request({ runId: runId as RunId, artifacts: carriedArtifacts(from), intent: null, ...overrides }));
 }
 
-function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
+export function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
   if (!outcome.ok) throw new Error(`R74: ${what} was refused at admission as ${outcome.reason}: ${JSON.stringify(outcome)}`);
   return outcome;
 }
@@ -99,7 +99,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /** Nothing of run `runId` but the decision that records its refusal: no state, no admission record, no base, no lock (D-P14-01). */
-async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
+export async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
   const { basePath } = await api();
   if (await vault.readRunState(runId).then(() => true, () => false)) throw new Error(`R74: ${what} was refused and left run state behind`);
   if ((await vault.readAdmission(runId)) !== null) throw new Error(`R74: ${what} was refused and left an admission record behind`);
@@ -108,7 +108,7 @@ async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: strin
 }
 
 /** The refusal of `outcome`, which must be a request refused at `path` with `code`, naming `from`. */
-function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
+export function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
   if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`R74: ${what} was ${outcome.ok ? 'admitted' : `refused as ${outcome.reason}`}, not refused as a request`);
   const problem = outcome.problems.find((p) => p.path === path && p.code === code);
   if (problem === undefined) throw new Error(`R74: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${path}`);
@@ -123,7 +123,7 @@ function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: 
  */
 export async function recordedLike(
   vault: Vault, from: RunId, to: RunId,
-  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec'] },
+  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec']; readonly stackFactsAbsent?: true },
 ): Promise<void> {
   const state = await vault.readRunState(from);
   const admission = await readRecord<AdmissionRecord>(vault, state.admission);
@@ -134,7 +134,9 @@ export async function recordedLike(
     const bytes = Buffer.from('<p>a mockup a person approved with the spec</p>\n');
     files.push({ path: `.drafts/${to}/${change.extraFile}`, sha256: sha256Of(bytes), base64: bytes.toString('base64') });
   }
-  const draft: DraftRecord = { ...record, runId: to, files, sha256: draftDigest(files) };
+  // A record as one stored before R138 is written, holding no stack facts.
+  const { stackFacts: _facts, ...unfacted } = record;
+  const draft: DraftRecord = { ...(change.stackFactsAbsent === true ? unfacted : record), runId: to, files, sha256: draftDigest(files) };
   const draftRef = await vault.recordDraft(draft);
   const extra = change.extraFile === undefined ? null : `.drafts/${to}/${change.extraFile}`;
   const locked = change.lockOmitsExtra === true ? files.filter((f) => f.path !== extra) : files;
