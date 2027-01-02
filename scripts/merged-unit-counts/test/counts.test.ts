@@ -9,7 +9,7 @@ import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds, closin
 import { reversalCandidates, decisionEntries } from '../asked.ts';
 import { count } from '../count.ts';
 import { render } from '../render.ts';
-import type { Inputs } from '../records.ts';
+import type { Inputs, IssueRecord } from '../records.ts';
 import { emptyJudgments, parseJudgments } from '../judgments.ts';
 
 test('a pick never moves when records are added, and the rate holds', () => {
@@ -272,4 +272,16 @@ test('a pick is drawn on the unit\'s squash commit, so the same triage draws ano
   const stray = count({ ...inputs([A, B]), triage: [bigTriage('2026-10-01-R9-unmerged-triage.md', 3)] });
   expect(stray.rejected.sample).toEqual([]);
   expect(stray.rejected.undrawn).toHaveLength(3);
+});
+
+test('a bug opened after a merge that the rule ties to no unit is listed, and an issue counts once however many units it names (codex-3, gemini-13)', () => {
+  const issue = (number: number, title: string, labels: string[]): IssueRecord => ({
+    number, title, body: '', labels, createdAt: '2026-12-01T00:00:00Z', state: 'OPEN', closer: null,
+  });
+  const result = count({ ...inputs([A, B]), issues: [issue(50, 'R1 and R2 both broke it', ['bug']), issue(51, 'the build is slow', ['bug']), issue(52, 'a wish', ['enhancement'])] });
+  expect(result.unattributed).toEqual([51]);
+  const text = render(result);
+  expect(text).toContain('| Escapes | 2 in 1 issues');
+  expect(text).toContain('| Bugs opened after a merge that the rule ties to no unit, for a person to attribute | 1 |');
+  expect(text).toContain('#51.');
 });

@@ -3,7 +3,7 @@
  * git, GitHub or the disk, so a rerun on the same records gives the same
  * result, and a rerun on a later `v2` changes only what the later records add.
  */
-import { escapesOf, revertsOf, runClass, type Escape, type RunClass } from './escapes.ts';
+import { escapesOf, revertsOf, runClass, unattributed, type Escape, type RunClass } from './escapes.ts';
 import type { CommentClass, EscapeCheck, Reread, ReversalClass } from './judgments.ts';
 import type { Inputs } from './records.ts';
 import { picked, RATES, SALT } from './sample.ts';
@@ -41,6 +41,8 @@ export interface Result {
   readonly units: readonly UnitRow[];
   /** Escape attributions in the person's sample, keyed `<unit>#<issue>`. */
   readonly escapeSample: readonly string[];
+  /** Issues labelled `bug`, opened after a merge, that the rule ties to no unit. */
+  readonly unattributed: readonly number[];
   readonly escapeChecks: ReadonlyArray<{ readonly key: string; readonly check: EscapeCheck | null }>;
   readonly rejected: {
     readonly files: number;
@@ -183,6 +185,7 @@ export function count(inputs: Inputs): Result {
     cutoff: inputs.cutoff,
     units: rows,
     escapeSample,
+    unattributed: unattributed(units, inputs.issues, inputs.blames),
     escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
     rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, undrawn, rereads, offSample, wrongCommit },
     asked: {

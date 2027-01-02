@@ -42,7 +42,11 @@ last first-parent commit before the issue was opened; a link is blamed at the
 commit it names. An issue opened before the merge, as the triage's own
 follow-ups are, is not an escape. An issue with no type label (`bug`,
 `enhancement`, `documentation`, `question`) cannot be classed by the rule, so
-it is listed apart and counted nowhere. Each escape shows what closed it, in
+it is listed apart and counted nowhere. The rule finds candidates and clears
+nothing: every issue labelled `bug`, opened after the first merge, that it
+ties to no unit is listed for a person to attribute. An issue that names two
+units is an escape of each, and the figure gives how many issues that is.
+Each escape shows what closed it, in
 this order of preference: the commit or pull request GitHub's closed event
 names; else what the last comment names when a session closed it by hand
 ("Delivered by R44a", `reviewed/R89`, a `#` number); else "closed, naming no

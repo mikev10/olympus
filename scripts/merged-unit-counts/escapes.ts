@@ -125,3 +125,18 @@ export function revertsOf(unit: MergedUnit, commits: readonly CommitRecord[]): s
     .filter((c) => c.body.includes(`This reverts commit ${unit.commit}`) || c.subject.startsWith(`Revert "${unit.subject}"`))
     .map((c) => c.commit);
 }
+
+/**
+ * Every issue labelled `bug`, opened after the first merge, that the rule
+ * ties to no unit. The rule's matches are candidates, not a clean bill for
+ * the rest, so the rest is listed for a person to attribute (codex-3).
+ */
+export function unattributed(units: readonly MergedUnit[], issues: readonly IssueRecord[], blames: readonly BlamedLine[]): number[] {
+  const first = Math.min(...units.map((u) => ms(u.mergedAt)));
+  return issues
+    .filter((issue) => issue.labels.includes('bug') && ms(issue.createdAt) > first)
+    .filter((issue) => !units.some((unit) => ms(issue.createdAt) > ms(unit.mergedAt)
+      && (namesUnit(`${issue.title}\n${issue.body}`, unit.id) || blames.some((b) => b.issue === issue.number && b.blamedTo === unit.commit))))
+    .map((issue) => issue.number)
+    .sort((a, b) => a - b);
+}

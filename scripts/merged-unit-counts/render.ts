@@ -43,6 +43,7 @@ export function render(result: Result): string {
   const withEscape = units.filter((u) => u.escapes.length > 0);
   const escapes = units.flatMap((u) => u.escapes.map((e) => ({ unit: u.id, ...e })));
   const notClassed = units.flatMap((u) => u.notClassed.map((n) => ({ unit: u.id, issue: n })));
+  const distinct = (list: ReadonlyArray<{ issue: number }>): number => new Set(list.map((e) => e.issue)).size;
   const runs = (cls: string): number => units.filter((u) => u.run === cls).length;
   const reverted = units.filter((u) => u.reverts.length > 0);
   const checked = result.escapeChecks.filter((c) => c.check !== null);
@@ -67,8 +68,9 @@ export function render(result: Result): string {
     '|---|---|',
     `| Merged units read | ${String(units.length)} |`,
     `| Units with an escape | ${rate(withEscape.length, units.length)} |`,
-    `| Escapes | ${String(escapes.length)} (${String(escapes.filter((e) => e.by === 'line').length)} tied by a cited line alone) |`,
-    `| Issues naming a unit with no type label, in no count | ${String(notClassed.length)} |`,
+    `| Escapes | ${String(escapes.length)} in ${String(distinct(escapes))} issues (${String(escapes.filter((e) => e.by === 'line').length)} tied by a cited line alone) |`,
+    `| Issues naming a unit with no type label, in no count | ${String(notClassed.length)} in ${String(distinct(notClassed))} issues |`,
+    `| Bugs opened after a merge that the rule ties to no unit, for a person to attribute | ${String(result.unattributed.length)} |`,
     `| Escapes in the person's sample (one in ${String(1 / RATES.escapes)}) | ${String(result.escapeSample.length)}; checked ${String(checked.length)}; caused by the unit named ${String(caused)} |`,
     `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
     `| Units reverted | ${String(reverted.length)} |`,
@@ -93,6 +95,9 @@ export function render(result: Result): string {
   push('', '### Each escape, and what closed it', '', '| Unit | Issue | Tied by | Closed by |', '|---|---|---|---|');
   for (const e of escapes) push(`| ${e.unit} | #${String(e.issue)} | ${e.by === 'names' ? 'names the unit' : 'a cited line'} | ${closer(e.open, e.closer)} |`);
   if (escapes.length === 0) push('| — | — | — | — |');
+
+  push('', '### Bugs tied to no unit', '', 'Opened after a merge and labelled `bug`, but naming no merged unit and citing no line one wrote. The rule finds candidates; these are not cleared by it.', '');
+  push(result.unattributed.length === 0 ? 'None.' : result.unattributed.map((n) => `#${String(n)}`).join(', ') + '.');
 
   push('', "### The person's sample", '', 'Which unit caused a defect is a judgment. A person checks each pick below and records it under `escapeChecks` in `judgments.json`.', '', '| Pick | Verdict | By | Note |', '|---|---|---|---|');
   for (const e of result.escapeChecks) push(`| ${e.key} | ${e.check?.verdict ?? 'not checked'} | ${e.check === null ? '—' : cell(e.check.by)} | ${e.check === null ? '—' : cell(e.check.note)} |`);
