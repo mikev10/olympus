@@ -6,6 +6,8 @@
  * driver and changes no grade. None calls a model: every seat runs on a
  * driver the assertion owns.
  */
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { AutonomyLevel, ModelFamily, ModelIdentity, ModelTier, Policy, PolicyDocument, RoleId, StationRefusal, TaskId, TaskRequest, TaskResult } from '@olympus-ai/core';
 import type { EnforcementDecision, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
@@ -36,10 +38,16 @@ interface ListRun {
 /** The hello run under `policy`, its author writing three lines, on the host's `reviewer` driver (and panel drivers, where given). */
 async function listRun<T>(
   prefix: string, policy: Policy, reviewer: ObservedDriver, body: (run: ListRun) => Promise<T> | T,
-  options: { readonly panel?: readonly ObservedDriver[]; readonly level?: AutonomyLevel; readonly during?: () => void } = {},
+  options: { readonly panel?: readonly ObservedDriver[]; readonly level?: AutonomyLevel; readonly during?: () => void; readonly plantBase?: boolean } = {},
 ): Promise<T> {
   return withLine(prefix, async (rig) => {
-    const { startRun } = await api();
+    const { basePath, startRun } = await api();
+    // A base already under the run's name makes taking one refuse as `exists`: a refusal made before the base is taken
+    // is the only one that can come back as anything else (gemini-3).
+    if (options.plantBase === true) {
+      await mkdir(basePath(rig.workspaces, rig.runId), { recursive: true });
+      await writeFile(join(basePath(rig.workspaces, rig.runId), 'planted'), 'planted\n');
+    }
     const { sandbox, specs } = await recordingSandbox();
     const author = await stubDriver({ during: async (req: TaskRequest) => { options.during?.(); await inTask(sandbox, req, writes({ 'src/change.ts': 'one\ntwo\nthree\n' })); } });
     const components = await rig.components({ sandbox, driver: author, reviewer, panel: [...(options.panel ?? [])] });
@@ -106,6 +114,12 @@ export const REFUSED_AT_ADMISSION: LocalAssertion = runtime({
       const left = await leftBehind(rig, vault);
       if (left.length > 0) throw new Error(`I5: a run refused for the list left ${left.join(' and ')} behind`);
     });
+    // Before a base is taken: with a base already under the run's name, the refusal is still the list's, not `exists` (gemini-3).
+    await listRun('r101-i5-admission-before-base-', await listPolicy([ALLOWED]), await seatDriver('seat-one@1', EXCLUDED), async ({ rig, outcome }) => {
+      if (!policyRefused(outcome, ["'reviewer'", `'${EXCLUDED}'`])) throw new Error(`I5: with a base already under the run's name, a reviewer outside the list was refused as ${JSON.stringify(outcome)}, so the list was not checked before a base is taken`);
+      const { basePath } = await api();
+      await rm(basePath(rig.workspaces, rig.runId), { recursive: true, force: true });
+    }, { plantBase: true });
     // The same host, under a list that allows the family, is admitted and reviewed.
     await listRun('r101-i5-admission-allowed-', await listPolicy([EXCLUDED]), await seatDriver('seat-one@1', EXCLUDED, { narrative: said([]) }), async ({ rig, outcome }) => {
       if (policyRefused(outcome, [])) throw new Error(`I5 control: a reviewer the list allows was refused: ${JSON.stringify(outcome)}`);
@@ -122,18 +136,22 @@ export const REFUSED_AT_ADMISSION: LocalAssertion = runtime({
       throw new Error('I5 control: a panel whose seats the list allows was refused by the list');
     }
     // On the line, the same later seat is refused at admission.
-    await listRun('r101-i5-admission-seat-two-', panelled, await seatDriver('seat-one@1', 'other-family'), ({ outcome, calls }) => {
+    await listRun('r101-i5-admission-seat-two-', panelled, await seatDriver('seat-one@1', 'other-family'), async ({ rig, vault, outcome, calls, provisioned }) => {
       if (!policyRefused(outcome, ['seat 2'])) throw new Error(`I5: a later panel seat of a family outside the list was admitted: ${JSON.stringify(outcome)}`);
-      if (calls() > 0) throw new Error('I5: a run refused for a later seat called a model');
+      if (calls() > 0 || provisioned() > 0) throw new Error('I5: a run refused for a later seat called a model or provisioned a sandbox');
+      const left = await leftBehind(rig, vault);
+      if (left.length > 0) throw new Error(`I5: a run refused for a later seat left ${left.join(' and ')} behind (gemini-3)`);
     }, { panel: [await seatDriver('seat-two@1', EXCLUDED)] });
     // A reviewer that is of an allowed family at its starting tier and of another at the tier a risk class raises it to.
     const raised = await listPolicy([ALLOWED], {
       roles: { ['builder' as RoleId]: lineScope(['build', 'verify'], 'standard'), ['reviewer' as RoleId]: lineScope(['review'], 'standard') },
       riskClasses: { hot: { paths: ['**'], reviewTier: 'deep' } },
     });
-    await listRun('r101-i5-admission-raised-', raised, familyAtTier(await seatDriver('seat-one@1', ALLOWED), 'deep', EXCLUDED), ({ outcome, calls, provisioned }) => {
+    await listRun('r101-i5-admission-raised-', raised, familyAtTier(await seatDriver('seat-one@1', ALLOWED), 'deep', EXCLUDED), async ({ rig, vault, outcome, calls, provisioned }) => {
       if (!policyRefused(outcome, ["risk class 'hot'", `'${EXCLUDED}'`])) throw new Error(`I5: a reviewer outside the list at a class's tier was not refused at admission naming the class: ${JSON.stringify(outcome)}`);
       if (calls() > 0 || provisioned() > 0) throw new Error('I5: a run refused at a class\'s tier called a model or provisioned a sandbox');
+      const left = await leftBehind(rig, vault);
+      if (left.length > 0) throw new Error(`I5: a run refused at a class's tier left ${left.join(' and ')} behind (gemini-3)`);
     });
   },
 });
