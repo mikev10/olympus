@@ -169,7 +169,7 @@ test('the judgments file refuses a value outside its classes', () => {
 });
 
 test('reversal candidates skip the Reverse line every entry carries, and entries are counted by heading', () => {
-  const text = '## D-R2-01: a\n- **Reverse:** see D-R2-02.\n## D-R2-02: b\nThis supersedes D-R2-01.\n### D-R2-03: c\n';
+  const text = '## D-R2-01: a\n- **Reverse:** a later entry that reverses D-R2-01 would say so.\n## D-R2-02: b\nThis supersedes D-R2-01.\n### D-R2-03: c\n';
   expect(reversalCandidates('R2.md', text).map((c) => c.line)).toEqual([4]);
   expect(decisionEntries('R2', text)).toBe(3);
 });
