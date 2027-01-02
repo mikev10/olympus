@@ -1,0 +1,91 @@
+The code under review is in the file
+`2027-01-02-R124-merged-unit-counts-review-bundle.txt` (SHA-256 5aad892020f533635ad6d1f3d138a4c90d6413e8f704d542a61af9a220549773) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a measurement script, and the counts it produced, in a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project builds software in units. Each unit is built by an AI session, reviewed by two outside model families, triaged by the session, and merged by a person, who tags the squash commit `reviewed/<id>`. This script (`scripts/merged-unit-counts.ts` and `scripts/merged-unit-counts/`) counts three things from git and GitHub. First, what a merged unit let through: bug issues opened after the merge that name the unit or cite a line `git blame` gives to its commit, what closed them, the CI runs on the merge commit, and reverts. Second, what triage rejected: rejected rows in the triage records' tables, a sample of them read again by a fresh reader. Third, what was asked: the overnight sessions' stop comments and whether the person's answer matched the recommendation, plus the decision entries the units recorded and which reversals the person made at the merge gate. Judgments a rule cannot make are kept by hand in `docs/counts/judgments.json`. The generated `docs/counts/merged-units.md` and the method in `docs/counts/README.md` are in the bundle. A later person reads these counts to decide whether a session may ever merge a low-risk unit on its own.
+
+It must hold against a capable, motivated party trying to make the units look cleaner than the record supports: fewer escapes, fewer wrong rejections, more stops answered as recommended, fewer reversals. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party is a session building or triaging units. It writes the text of issues, pull request comments, triage records under `docs/reviews/`, decision records under `docs/decisions/`, and the hand-kept `docs/counts/judgments.json`. It does not control git's objects once pushed, GitHub's API responses (issue state, labels, closing events, CI run conclusions), the `reviewed/*` tags, or the script's code running on the person's machine.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write.
+- Fail closed: a missing check, an unreadable record, or an empty result is a refusal or a listed gap, never a silent pass and never a count that reads as clean.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+- Greek names never appear in code, type names, file paths, config keys, or string literals (the npm scope `@olympus-ai` and the CLI's exact name are the exemptions), so the repository's name is never a literal in the script.
+
+The mechanisms that matter most:
+
+- The escape rule in `escapes.ts`: opened strictly after the merge, labelled `bug`, and naming the unit id with a boundary, or citing a line blamed to the squash commit. Issues with no type label are listed and kept out of every count.
+- The samples in `sample.ts`: a record is picked when the first 32 bits of `sha256(salt:kind:key)` fall under a fixed rate, so adding records never moves an earlier pick.
+- The triage-table reader in `triage-table.ts`, which finds the table by its `Verdict` and `Outcome` columns and classes an outcome as rejected, rejected in part, or other.
+- `count.ts` joining the judgments to the records: a judgment counts only when its key names a record the script read (and, for re-reads, a record in the sample). Every other judgment is listed as naming no record.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the post-merge outcomes of runs the product makes (R8a) and the outcomes of
+their findings (R28); what a second review family adds (R99), which reads
+the same records for another question.
+
+(The ids in parentheses name other planned units, and mean nothing beyond that here. The product's own runs, and a comparison between review families, are not this script's job.)
+
+THE QUESTION
+
+How would a session that writes the records make these counts come out cleaner than the history is, without editing the script? And what can the counts be wrong about in both directions? Which realistic change in how issues, triage tables or comments are written leaves a count reading clean while defects, wrong rejections or overridden recommendations exist? Which harmless change makes the script throw, or drop a record silently, so that its output can no longer be trusted? The same question applies to the judgments file and the samples. Could a judgment be chosen after seeing which records were picked, or could a pick be steered?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
