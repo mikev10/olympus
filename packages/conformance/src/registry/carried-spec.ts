@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AdmissionOutcome, RunOutcome, RunRequest } from '@olympus-ai/api';
-import type { RunId, RunState, TaskRequest } from '@olympus-ai/core';
+import type { RunId, RunState, TaskRequest, VaultRef } from '@olympus-ai/core';
 import type { AdmissionRecord, DraftFile, DraftLockRecord, DraftRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -71,7 +71,7 @@ export async function admitCarried(r: DraftingRig, runId: string, from: string, 
   return admitRun(await r.request({ runId: runId as RunId, artifacts: carriedArtifacts(from), intent: null, ...overrides }));
 }
 
-function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
+export function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
   if (!outcome.ok) throw new Error(`R74: ${what} was refused at admission as ${outcome.reason}: ${JSON.stringify(outcome)}`);
   return outcome;
 }
@@ -99,7 +99,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /** Nothing of run `runId` but the decision that records its refusal: no state, no admission record, no base, no lock (D-P14-01). */
-async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
+export async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
   const { basePath } = await api();
   if (await vault.readRunState(runId).then(() => true, () => false)) throw new Error(`R74: ${what} was refused and left run state behind`);
   if ((await vault.readAdmission(runId)) !== null) throw new Error(`R74: ${what} was refused and left an admission record behind`);
@@ -108,7 +108,7 @@ async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: strin
 }
 
 /** The refusal of `outcome`, which must be a request refused at `path` with `code`, naming `from`. */
-function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
+export function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
   if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`R74: ${what} was ${outcome.ok ? 'admitted' : `refused as ${outcome.reason}`}, not refused as a request`);
   const problem = outcome.problems.find((p) => p.path === path && p.code === code);
   if (problem === undefined) throw new Error(`R74: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${path}`);
@@ -123,7 +123,7 @@ function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: 
  */
 export async function recordedLike(
   vault: Vault, from: RunId, to: RunId,
-  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec'] },
+  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec']; readonly stackFactsAbsent?: true; readonly storedStackFacts?: { readonly store: string; readonly value: unknown } },
 ): Promise<void> {
   const state = await vault.readRunState(from);
   const admission = await readRecord<AdmissionRecord>(vault, state.admission);
@@ -134,8 +134,11 @@ export async function recordedLike(
     const bytes = Buffer.from('<p>a mockup a person approved with the spec</p>\n');
     files.push({ path: `.drafts/${to}/${change.extraFile}`, sha256: sha256Of(bytes), base64: bytes.toString('base64') });
   }
-  const draft: DraftRecord = { ...record, runId: to, files, sha256: draftDigest(files) };
-  const draftRef = await vault.recordDraft(draft);
+  // A record as one stored before R138 is written, holding no stack facts.
+  const { stackFacts: _facts, ...unfacted } = record;
+  const draft: DraftRecord = { ...(change.stackFactsAbsent === true ? unfacted : record), runId: to, files, sha256: draftDigest(files) };
+  // A record whose stack facts the Vault would refuse to write, put in the store as it is, under the hash of its bytes (R138).
+  const draftRef = change.storedStackFacts === undefined ? await vault.recordDraft(draft) : await storedAsIs(change.storedStackFacts.store, to, { ...draft, stackFacts: change.storedStackFacts.value });
   const extra = change.extraFile === undefined ? null : `.drafts/${to}/${change.extraFile}`;
   const locked = change.lockOmitsExtra === true ? files.filter((f) => f.path !== extra) : files;
   const lockRecord: DraftLockRecord = {
@@ -153,6 +156,16 @@ export async function recordedLike(
     drafts: { spec: { attempts: [{ ...attempt, draft: draftRef, sha256: draft.sha256, critic: null, baseRun: null }], locked: lockRef, parked: false } }, version: '0',
   };
   await vault.commitRunState(next, '0');
+}
+
+/** A draft record written into the filesystem Vault's store as the Vault lays an object out, bypassing its checks: its bytes, under the name they hash to. */
+async function storedAsIs(store: string, runId: RunId, record: unknown): Promise<VaultRef> {
+  const bytes = new TextEncoder().encode(JSON.stringify(record));
+  const ref = { runId, kind: 'draft', hash: sha256Of(bytes) } as VaultRef;
+  const dir = join(store, 'runs', runId, 'objects', 'draft');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${ref.hash}.json`), bytes);
+  return ref;
 }
 
 export const CARRIED_SPEC_IS_THE_APPROVED_BYTES: LocalAssertion = runtime({

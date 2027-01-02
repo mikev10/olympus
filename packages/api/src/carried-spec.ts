@@ -40,6 +40,12 @@ export interface CarriedRead {
   readonly questions: CarriedFile;
   readonly securityPart: SecurityPart;
   readonly requirements: RunRequirements;
+  /**
+   * What the runtime derived from the earlier run's base and wrote over the
+   * part, as its draft record holds it (R138); null for a record stored
+   * before the runtime recorded it, which cannot say.
+   */
+  readonly derived: StackFacts | null;
 }
 
 export type CarriedOutcome = { readonly ok: true; readonly carried: CarriedRead } | { readonly ok: false; readonly problems: RequestProblem[] };
@@ -154,6 +160,9 @@ export async function readCarriedSpec(vault: Vault, runId: RunId, from: RunId): 
   const sameFiles = lockedOf.size === (lock.files as readonly unknown[]).length && lockedOf.size === files.length && bytesOf.size === files.length
     && files.every((f) => lockedOf.get(f.path) === f.sha256);
   if (!sameFiles) return notTheLock('the draft record lists other files than the lock');
+  // What the earlier base gave, as the runtime recorded it (R138). A record that holds the field and cannot be read is refused, never read as silent (I5).
+  const derived = record.stackFacts === undefined ? null : stackFactsOf(record.stackFacts);
+  if (derived === undefined) return notTheLock("the draft record's stack facts are not a framework, a test command and a test directory, each derived or null");
   // 7. A spec's four files and no other, each part as a supplied part parses. A file a person approved with the spec is not left behind without a word.
   const theirs = specDraftPaths(from);
   const ours = specDraftPaths(runId);
@@ -188,11 +197,24 @@ export async function readCarriedSpec(vault: Vault, runId: RunId, from: RunId): 
   }
   return {
     ok: true,
-    carried: { from, lockSha256: lockRead.hash, draft: draftRef, ...carried, securityPart: security.part, requirements: requirements.part },
+    carried: { from, lockSha256: lockRead.hash, draft: draftRef, ...carried, securityPart: security.part, requirements: requirements.part, derived },
   };
 }
 
 const FACTS = ['testCommand', 'framework', 'testDirectory'] as const;
+
+/** A stored record's stack facts, each a value of its kind or null and nothing else; undefined where they are not. */
+function stackFactsOf(value: unknown): StackFacts | undefined {
+  if (!isRecord(value) || Object.keys(value).length !== FACTS.length || !FACTS.every((fact) => Object.hasOwn(value, fact))) return undefined;
+  const text = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v !== '');
+  const { framework, testCommand, testDirectory } = value;
+  if (!text(framework) || !text(testDirectory)) return undefined;
+  if (testCommand === null) return { framework, testCommand: null, testDirectory };
+  if (!Array.isArray(testCommand) || !testCommand.every((part): part is string => typeof part === 'string')) return undefined;
+  const [first, ...rest] = testCommand;
+  // The first word names the program the command runs (gemini-4).
+  return first === undefined || first === '' ? undefined : { framework, testCommand: [first, ...rest], testDirectory };
+}
 
 /**
  * Check nine: the facts the runtime derives from the new base, written over
@@ -205,8 +227,46 @@ export async function movedStackProblems(base: string, carried: CarriedRead): Pr
   return stackMovedProblems(await stackFacts(base), carried);
 }
 
-/** Check nine over facts already derived from the new base. */
+/**
+ * Check nine over facts already derived from the new base: the part's bytes
+ * (R74), and the facts the earlier base derived, which the part's bytes
+ * cannot show where the new base derives none (R138). The two name disjoint
+ * fields: the first a fact the new base derives, the second one it does not.
+ */
 export function stackMovedProblems(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
+  return [...partMoved(facts, carried), ...derivedMoved(facts, carried)];
+}
+
+/**
+ * R138: a fact the earlier base derived and the new base does not is a fact
+ * the runtime would have written and now cannot, so the part still holds the
+ * earlier base's value and nothing holds it to this one. Where neither base
+ * derives it, nothing the runtime can read has moved, and the drafter's value is
+ * admitted as it was approved: nothing here holds a fact the runtime cannot
+ * derive to the new base (codex-1, gemini-1). A record stored before the runtime recorded what
+ * its base derived is admitted only where the new base derives all three, so
+ * that the part's bytes alone decide; otherwise it cannot be told (I5).
+ */
+function derivedMoved(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
+  const earlier = carried.derived;
+  if (earlier === null) {
+    const underived = FACTS.filter((fact) => facts[fact] === null);
+    if (underived.length === 0) return [];
+    return [{
+      path: AT,
+      code: 'stack-unrecorded',
+      message: `run ${carried.from}'s draft record does not hold what its base derived, as a record stored before the runtime recorded it, and the new base derives no ${underived.join(', ')}: whether the repository has moved since the spec was approved cannot be told, so draft it again`,
+    }];
+  }
+  return FACTS.filter((fact) => earlier[fact] !== null && facts[fact] === null).map((fact) => ({
+    path: AT,
+    code: 'stack-moved' as const,
+    message: `run ${carried.from}'s base derived ${fact} ${JSON.stringify(earlier[fact])}, and the new base derives none: the repository has moved since the spec was approved, so draft it again`,
+  }));
+}
+
+/** R74: the facts the new base derives, written over the carried part, leave its bytes as they are. */
+function partMoved(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
   const part = carried.runRequirements;
   const file: DraftFile = { path: part.admitted.path, sha256: part.admitted.sha256, base64: Buffer.from(part.bytes).toString('base64') };
   if (withStackFacts(file, facts).sha256 === part.admitted.sha256) return [];

@@ -355,6 +355,7 @@ Units, in the decomposition's order:
 <!-- R136 -->
 - [R137.md](R137.md): D-R137-01: what R137 builds, and what proves it done<br>D-R137-02: the choices the entry left open<br>D-R137-03: what was shown failing, and the preflight<br>D-R137-04: what the external reviews changed
 <!-- R137 -->
+- [R138.md](R138.md): D-R138-01: what R138 builds, and what proves it done
 <!-- R138 -->
 <!-- R139 -->
 <!-- end of units -->

@@ -549,6 +549,8 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
     // The model the runtime resolved for the call, never the driver's account of itself (I2).
     model: ran.model,
     role: { id: role.role, sha256: role.sha256 },
+    // What the runtime wrote over the run-requirements part, so a spec carried to another base is held to it (R138, I2).
+    ...(read.stackFacts === undefined ? {} : { stackFacts: read.stackFacts }),
     collectedBy: 'runtime',
   };
   const ref = await ctx.components.vault.recordDraft(record);
@@ -568,6 +570,8 @@ interface ReadDraft {
   readonly files: DraftFile[];
   readonly discarded: string[];
   readonly problems: DraftProblem[];
+  /** A spec draft's: the facts the runtime derived from the base and wrote over its run-requirements part (R138). */
+  readonly stackFacts?: StackFacts;
 }
 
 async function fileAt(root: string, path: string): Promise<DraftFile | undefined> {
@@ -627,7 +631,7 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
     if (defect !== undefined && defect.sha256 !== sha256(defectBytes(ctx.drafting.defect))) problems.push({ path: paths.defect, code: 'not-the-intent' });
     parse(paths.reproduction, (v) => parseReproduction(v, 'reproduction'));
   }
-  return { files, discarded: await discardedOf(start, work, (p) => all.includes(p)), problems };
+  return { files, discarded: await discardedOf(start, work, (p) => all.includes(p)), problems, stackFacts: facts };
 }
 
 /**

@@ -166,9 +166,12 @@ export type RequestProblemCode =
    * the policy approved; `not-the-lock` a store that does not hold what the
    * lock names; `not-a-spec-draft` an approved draft that is not a spec's four
    * files, each parsing; `stack-moved` a base whose derived facts differ from
-   * the carried run requirements.
+   * the carried run requirements, or that derives none of a fact the earlier
+   * base derived (R138); `stack-unrecorded` an earlier draft record that does
+   * not hold what its base derived, over a base that derives fewer than all
+   * three facts (R138).
    */
-  | 'not-a-run' | 'same-run' | 'unknown-run' | 'not-drafted' | 'carried' | 'bug-fix' | 'not-locked' | 'not-a-person' | 'not-the-lock' | 'not-a-spec-draft' | 'stack-moved';
+  | 'not-a-run' | 'same-run' | 'unknown-run' | 'not-drafted' | 'carried' | 'bug-fix' | 'not-locked' | 'not-a-person' | 'not-the-lock' | 'not-a-spec-draft' | 'stack-moved' | 'stack-unrecorded';
 
 export interface RequestProblem {
   /** The field, as a path into the request or an artifact: `graph.tasks[1].dependsOn[0]`. */

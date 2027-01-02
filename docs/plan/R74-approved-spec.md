@@ -149,7 +149,12 @@ seven are read from the Vault alone and come before a base is taken.
    the new run.
 9. The run requirements agree with the new base (decision 2): the three
    facts the runtime derives from a base, written over the carried part as
-   drafting writes them, leave its bytes as they are.
+   drafting writes them, leave its bytes as they are. Since R138 the
+   check also reads what the earlier run's draft record says its base
+   derived: a fact that base derived and the new base derives none of is
+   refused as `stack-moved`, and a record stored before R138, which does
+   not say, is admitted only over a base that derives all three facts and
+   otherwise refused as `stack-unrecorded`.
 
 A refusal leaves nothing of the new run behind, as admission's other
 refusals do.

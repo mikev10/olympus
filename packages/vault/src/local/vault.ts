@@ -687,7 +687,26 @@ function draftProblem(r: unknown): string | undefined {
   if (!isPathCodes(r.problems)) return 'its problems are not paths and codes';
   if (!isModel(r.model)) return 'it names no model the drafter ran on';
   if (!isRoleVersion(r.role)) return 'it names no role and version the drafter ran under';
+  if (r.stackFacts !== undefined) {
+    if (r.station !== 'spec') return 'it holds stack facts, which only a spec draft derives';
+    if (!isStackFacts(r.stackFacts)) return 'its stack facts are not a framework, a test command and a test directory, each derived or null';
+  }
   return undefined;
+}
+
+/** R138: the three facts a spec draft's base gave, each a value of its kind or null, and nothing else. */
+function isStackFacts(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value).sort();
+  if (keys.length !== 3 || keys[0] !== 'framework' || keys[1] !== 'testCommand' || keys[2] !== 'testDirectory') return false;
+  const text = (v: unknown): boolean => v === null || (typeof v === 'string' && v !== '');
+  const command = value.testCommand;
+  if (!text(value.framework) || !text(value.testDirectory)) return false;
+  if (command === null) return true;
+  if (!Array.isArray(command) || command.length === 0) return false;
+  // Iterated, so a hole in the list is a part that is not text, as every() would skip it; the first part names the program, so it is not empty.
+  for (const part of command as unknown[]) if (typeof part !== 'string') return false;
+  return command[0] !== '';
 }
 
 /** R19: a critic's result, whole: a binding result is of another family, and an unreadable one carries a finding (I5). */
