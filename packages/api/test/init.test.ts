@@ -112,6 +112,8 @@ describe('the second model family init offers (R64, #209)', () => {
     const text = SECOND_FAMILY_LINES.join('\n');
     expect(text).toMatch(/What it buys:/u);
     expect(text).toMatch(/What it costs:.*OpenAI account/u);
+    // The policy key that can require the second family for every review (R101).
+    expect(text).toMatch(/reviewFamilies: \[openai\] in policy\.yaml/u);
   });
 });
 
@@ -144,6 +146,7 @@ describe('what init prints next (R64)', () => {
     expect(line).toMatch(/\/cfg\/host\.env, commented out/u);
     expect(line).toMatch(/independent/u);
     expect(line).toMatch(/OpenAI account/u);
+    expect(line).toMatch(/reviewFamilies in policy\.yaml/u);
   });
 });
 

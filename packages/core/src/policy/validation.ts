@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, riskClasses: true, preview: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, riskClasses: true, preview: true, reviewFamilies: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -1020,7 +1020,12 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const riskClasses = !Object.hasOwn(record, 'riskClasses') ? null : reviewPanel === undefined ? undefined : validateRiskClasses(record.riskClasses, reviewPanel, defects);
   // Absent or null in a document written before R32: no run may be previewed under it, and opening a view says so (A-R32-02, I4).
   const preview = Object.hasOwn(record, 'preview') && record.preview !== null ? validatePreview(record.preview, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || riskClasses === undefined || preview === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R101: any family the host seats may review (A-R101-02, I4).
+  // Checked against the panel only once it validated, as a class is, so a defect in the panel is not reported twice.
+  const reviewFamilies = Object.hasOwn(record, 'reviewFamilies') && record.reviewFamilies !== null
+    ? validateReviewFamilies(record.reviewFamilies, reviewPanel, defects)
+    : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || riskClasses === undefined || preview === undefined || reviewFamilies === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -1033,8 +1038,36 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       ...(reviewPanel === null ? {} : { reviewPanel }),
       ...(riskClasses === null ? {} : { riskClasses }),
       ...(preview === null ? {} : { preview }),
+      ...(reviewFamilies === null ? {} : { reviewFamilies }),
     },
   };
+}
+
+/**
+ * The families that may review (A-R101-02): one or more, each in a driver's
+ * alphabet, none twice. An empty list would refuse every run, and a policy
+ * that constrains nothing leaves the key out. Where the policy names a
+ * panel, each seat's family is one the list holds: a panel that names a
+ * family the list excludes says two things, and is refused, naming the seat
+ * (R31's "held to R101's list where one is set"). A panel that did not
+ * validate is not checked again here.
+ */
+function validateReviewFamilies(value: unknown, panel: ReviewPanelGrant | null | undefined, defects: PolicyDefect[]): ModelFamily[] | undefined {
+  const families = readArray<ModelFamily>({ reviewFamilies: value }, 'reviewFamilies', '', "a model family of lower-case letters, digits, '.', '_' and '-'", isModelFamily, defects);
+  if (families === undefined) return undefined;
+  if (families.length === 0) {
+    defects.push({ path: 'reviewFamilies', problem: 'names no family, which would refuse every run; a policy that lets any family review leaves the key out' });
+    return undefined;
+  }
+  const found: PolicyDefect[] = [];
+  for (const [i, family] of families.entries()) {
+    if (families.indexOf(family) !== i) found.push({ path: `reviewFamilies[${String(i)}]`, problem: `names '${family}' a second time; a family is allowed or it is not` });
+  }
+  for (const [i, family] of (panel?.families ?? []).entries()) {
+    if (!families.includes(family)) found.push({ path: `reviewPanel.families[${String(i)}]`, problem: `names '${family}' for seat ${String(i + 1)}, which reviewFamilies does not allow (${families.join(', ')})` });
+  }
+  defects.push(...found);
+  return found.length === 0 ? families : undefined;
 }
 
 /**

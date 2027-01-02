@@ -56,6 +56,7 @@ export function stationDecider(refusal: StationRefusal): 'station-machine' | 'li
     case 'violation':
     case 'same-family-drafter':
     case 'panel-seat-family':
+    case 'review-family-not-allowed':
       return 'line';
     case 'unsafe-above-l1':
     case 'capability-missing':

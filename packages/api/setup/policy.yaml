@@ -216,3 +216,8 @@ draftedChecks: { timeoutMs: 600000, propertyRuns: 100 }
 # each. A drafted graph past the bound is sent back and never run.
 # Absent: a run that drafts its task graph is refused at admission.
 planning: { maxBuildTasks: 1, roles: [builder] }
+
+# The model families that may review. Left out, any family the host seats
+# may. Set it once host.env seats a second family in the reviewer seat,
+# and a run whose reviewer would be of another family is refused at create.
+# reviewFamilies: [openai]

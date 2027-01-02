@@ -65,6 +65,7 @@ export const SECOND_FAMILY_LINES: readonly string[] = [
   '# seat a run still works, and records that its review and its drafts were not independent.',
   '# What it costs: those seats bill the OpenAI account the key belongs to, within the same per-task budgets',
   '# policy.yaml sets. The key needs permission to write responses and no other.',
+  '# To require it, set reviewFamilies: [openai] in policy.yaml: a run whose reviewer is of another family is then refused at create.',
   `# FACTORY_CODEX_SEATS=${SECOND_FAMILY_SEATS.join(',')}`,
   '# FACTORY_CODEX_KEY=',
 ];
@@ -312,7 +313,7 @@ export function initReport(outcome: InitOutcome): string[] {
     `stack: ${outcome.stack}`,
     ...outcome.written.map((file) => `wrote ${file}`),
     '',
-    `a second model family for the critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
+    `a second model family for the critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account; reviewFamilies in policy.yaml can then require that family for every review`,
     '',
     'next, with ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN set in the environment:',
     `  factory-host --env-file ${outcome.envFile}`,

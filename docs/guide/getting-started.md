@@ -162,7 +162,10 @@ records each draft as not judged, and its tests as not written, by another
 family. Uncomment both lines and fill in an OpenAI key and those seats run on
 the Codex driver, so the family that builds a change does not also judge its
 drafts, write its tests, or review it. Those seats then bill that OpenAI
-account, within the same per-task budgets the policy sets.
+account, within the same per-task budgets the policy sets. Once they do,
+`reviewFamilies: [openai]` in `policy.yaml` makes the policy require it: a
+run whose reviewer is of another family is refused at `create`. The policy
+`init` writes carries that line commented out.
 
 It holds the commits' identity too, commented out and empty:
 `FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`. As written, the runtime's

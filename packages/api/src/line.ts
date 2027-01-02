@@ -2429,6 +2429,9 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const level = levelOf(ctx.run.requestedLevel, ctx.state.narrowed);
   const resolved = reviewer.resolveModel(tierFor(scopeFor(ctx, task), 'review', attemptsOf(ctx.state, task), await reviewFloor(ctx, task)));
   if (named !== null && resolved.family !== named.family) return panelSeatFamily(task, named, resolved.family, 'resolves');
+  // Then the policy's list of reviewing families, at the tier the seat runs at, an escalation and a class's floor included (A-R101-03).
+  const excluded = reviewFamilyRefusal(ctx.policy, task, kind, resolved.family, 'resolves');
+  if (excluded !== undefined) return excluded;
   const planned = seatReviewer(task.id, kind, authors, seatOf(resolved), level);
   if (!planned.ok) return planned;
 
@@ -2465,6 +2468,9 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
   }
   // A seat that ran as another family than the policy named is not recorded under the family asked for (R31, I6).
   if (named !== null && ran.result.model.family !== named.family) return panelSeatFamily(task, named, ran.result.model.family, 'reported');
+  // A seat that ran as a family the policy's list does not allow is not counted either (A-R101-03, I6).
+  const reportedExcluded = reviewFamilyRefusal(ctx.policy, task, kind, ran.result.model.family, 'reported');
+  if (reportedExcluded !== undefined) return reportedExcluded;
   const seated = seatReviewer(task.id, kind, authors, seatOf(ran.result.model), level);
   if (!seated.ok) return seated;
   // The seat the runtime resolved, at the weaker of the two grades: what the reviewer reports can lower the
@@ -2500,6 +2506,24 @@ function panelSeatFamily(task: Task, named: { readonly seat: number; readonly fa
   return {
     ok: false, reason: 'panel-seat-family', task: task.id, seat: named.seat, expected: named.family, family,
     message: `review panel seat ${String(named.seat)} (${task.id}) is named for the family '${named.family}', and ${what} the family '${family}'; it is not counted, and the run does not advance`,
+  };
+}
+
+/**
+ * A seat at `review` refused for a family the policy's `reviewFamilies` does
+ * not allow (A-R101-03): what its driver resolved, or what its result
+ * reported. Undefined where the policy names no list or the list holds it.
+ */
+function reviewFamilyRefusal(policy: Pick<Policy, 'reviewFamilies'>, task: Task, seat: 'review' | 'security', family: ModelFamily, how: 'resolves' | 'reported'): StationRefusal | undefined {
+  const allowed = policy.reviewFamilies;
+  if (allowed === null || allowed.includes(family)) return undefined;
+  const [first, ...rest] = allowed;
+  // Validation refuses an empty list, so a list that is not null holds a first family (A-R101-02, I5).
+  if (first === undefined) throw new Error(`line: the policy's reviewFamilies is empty, which validation refuses`);
+  const what = how === 'resolves' ? 'its driver resolves a model of' : 'its result reports a model of';
+  return {
+    ok: false, reason: 'review-family-not-allowed', task: task.id, seat, family, allowed: [first, ...rest],
+    message: `the ${seat === 'security' ? 'security' : 'review'} seat ${task.id}: ${what} the family '${family}', and reviewFamilies allows ${allowed.map((f) => `'${f}'`).join(', ')}; it is not counted, and the run does not advance`,
   };
 }
 

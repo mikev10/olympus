@@ -31,6 +31,7 @@ import { conflictScenario } from './parallel.js';
 import { authorTrustNarrowing, grantNarrowing, inputNarrowing } from './ratchet.js';
 import { panelRecordMissing, panelResumedWithOneReviewer, panelSeatOfAnotherFamily } from './panel.js';
 import { classifiedRun } from './review-depth.js';
+import { reviewerOutsideTheList } from './review-families.js';
 import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
@@ -673,6 +674,13 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
     kind: 'scenario',
     run: () => panelSeatOfAnotherFamily(async (rig, vault) => {
       await expectDecision(rig, vault, 'station:panel-seat-family', { decidedBy: 'line', taskId: `${HELLO_REVIEW}.panel-2` as TaskId, station: 'review' });
+    }),
+  },
+  // R101: a review seat of a family the policy's reviewFamilies does not allow is refused by the line.
+  'station:review-family-not-allowed': {
+    kind: 'scenario',
+    run: () => reviewerOutsideTheList(async (rig, vault) => {
+      await expectDecision(rig, vault, 'station:review-family-not-allowed', { decidedBy: 'line', taskId: HELLO_REVIEW, station: 'review' });
     }),
   },
   // R31: an exit from review with a panel record missing is the station machine's refusal.
