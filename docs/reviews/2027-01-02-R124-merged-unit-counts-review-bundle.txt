@@ -1,0 +1,2102 @@
+BASE: reviewed/R135
+HEAD: e7984f8e
+
+=== COMMITS ===
+e7984f8e R124: What a merged unit let through, what triage rejected, and what a session decided without asking are counted
+333d46a1 R124: the three counts, every judgment classed, gate reversals split at the cutoff
+985d9fbc R124: what was shown failing, two corrections, and the entry's phrase (D-R124-02)
+e5a36c86 R124: a closing comment names the fix; the method and limits; the rejected sample read again
+153b4de2 R124: the Reverse-line fixture names a reversal word, so the exclusion is tested
+dc3584fc R124: the counting script, its rules and its tests
+8a3223ad R124: the boundary, the assumptions verified, and the choices (D-R124-01)
+34a4598f R124: open the decision record
+
+=== CHANGED ===
+ docs/counts/README.md                          | 133 +++++++++
+ docs/counts/judgments.json                     | 355 +++++++++++++++++++++++++
+ docs/counts/merged-units.md                    | 304 +++++++++++++++++++++
+ docs/decisions/R124.md                         | 175 ++++++++++++
+ docs/decisions/README.md                       |   1 +
+ docs/plan/DECOMPOSITION.md                     |   4 +-
+ docs/plan/STATUS.md                            |   2 +-
+ scripts/merged-unit-counts.ts                  |  42 +++
+ scripts/merged-unit-counts/asked.ts            |  43 +++
+ scripts/merged-unit-counts/collect.ts          | 171 ++++++++++++
+ scripts/merged-unit-counts/count.ts            | 193 ++++++++++++++
+ scripts/merged-unit-counts/escapes.ts          | 127 +++++++++
+ scripts/merged-unit-counts/judgments.ts        | 116 ++++++++
+ scripts/merged-unit-counts/records.ts          |  94 +++++++
+ scripts/merged-unit-counts/render.ts           | 127 +++++++++
+ scripts/merged-unit-counts/sample.ts           |  22 ++
+ scripts/merged-unit-counts/test/counts.test.ts | 204 ++++++++++++++
+ scripts/merged-unit-counts/triage-table.ts     | 101 +++++++
+ 18 files changed, 2212 insertions(+), 2 deletions(-)
+
+=== EXCLUDED ===
+A docs/decisions/R124.md
+M docs/decisions/README.md
+M docs/plan/DECOMPOSITION.md
+M docs/plan/STATUS.md
+
+
+===== docs/counts/README.md =====
+# Counts of the decisions made while units are built
+
+Three counts the committed history can give, kept since R124
+(`docs/plan/DECOMPOSITION.md`, R124). R125 reads them. R122 and R123 measure the
+merge decision itself, and R99 measures what a second review family adds.
+
+- [merged-units.md](merged-units.md) holds the counts, the samples and every
+  record left out. It is generated, so do not edit it.
+- [judgments.json](judgments.json) holds what a rule cannot decide: a rejected
+  finding read again, a comment classed, a reversal classed, and a person's
+  check of an escape.
+
+## Running it again
+
+```
+node scripts/merged-unit-counts.ts write --ref origin/v2
+```
+
+It reads every file at `--ref` (default `HEAD`) from git's objects, so the
+counts say which commit they are of. It reads issues, runs and comments from
+GitHub as they stand, and the judgments from the working tree. A rerun on a
+later `v2` adds the units merged since. No earlier row changes unless GitHub
+changed under it, for example when an issue was opened or closed. A sample's
+earlier picks never move. A record a rerun adds to a sample shows as "not
+checked" or "not yet" until someone judges it. A judgment whose key names no
+record is listed under "Judgments that name no record" and counts toward
+nothing.
+
+## Method
+
+**Merged units.** Each `reviewed/<id>` tag whose id `docs/plan/STATUS.md`
+lists, and whose commit is reachable from `--ref`. A unit's merge time is the
+committer date of the squash commit the tag points at.
+
+**What escaped.** An escape is an issue that meets three tests. It is labelled
+`bug`. It was opened after the unit's squash commit. It names the unit by its
+id, or cites a line that `git blame` gives to that commit. The id must stand
+alone, so `R5` is not read in `R5a` or `R50`. A cited line is a
+`dir/file.ext:N` or a GitHub link with `#LN`. A bare path is blamed at the
+last first-parent commit before the issue was opened; a link is blamed at the
+commit it names. An issue opened before the merge, as the triage's own
+follow-ups are, is not an escape. An issue with no type label (`bug`,
+`enhancement`, `documentation`, `question`) cannot be classed by the rule, so
+it is listed apart and counted nowhere. Each escape shows what closed it, in
+this order of preference: the commit or pull request GitHub's closed event
+names; else what the last comment names when a session closed it by hand
+("Delivered by R44a", `reviewed/R89`, a `#` number); else "closed, naming no
+fix". The runs of `v2` on the squash commit are GitHub Actions runs of the
+push to `v2`. Any failed, timed-out or start-up-failed run makes the class
+`failed`. A cancelled or unfinished run is `unfinished`, never `passed`. A
+commit with no run is `none`. A revert is a later first-parent commit that
+carries `git revert`'s own line for the squash commit, or quotes its subject.
+
+**The person's sample of escapes.** One attribution in four is picked. A
+person checks each pick and records `caused` or `not-caused`.
+
+**What triage rejected.** The finding table of every `*-triage.md` under
+`docs/reviews/` is read: the first table with a `Verdict` and an `Outcome`
+column. A row whose outcome starts with "reject" is rejected whole. A row
+whose outcome says "reject" anywhere else is rejected in part. A row with the
+wrong number of cells, a second row of the same name, and a record with no
+such table are listed and not read. One rejected finding in eight is picked.
+Each pick is read again against the unit's squash commit by a reader that
+did not make the first call. The reader is told the finding's id, the reply
+it is in and the commit, and is told not to read the triage, the decision
+record or these counts. It answers `holds`, `holds-in-part` or
+`does-not-hold`. A finding "holds when read again" if the answer is `holds`
+or `holds-in-part`.
+
+**What was asked.** Every comment on an issue or a pull request that starts
+`Overnight`. The unit's entry names the phrase `Overnight unit run stopped`,
+but only three comments use it. The lanes write the same stops as
+`Overnight:` and `Overnight (lane 1, ...)`, so the prefix is the shorter one
+(D-R124-01, choice 2). Each comment is classed by hand. A `question` stops on
+a choice and carries a recommendation. A `status` asks for no choice. Each
+question then gets the answer the record shows: `as-recommended`,
+`otherwise`, or `no-answer-recorded`. Decision entries are the `## D-<id>-NN`
+and `### D-<id>-NN` headings in a merged unit's own record. The ones that
+count are those of units merged after 2026-10-26, when units began to record
+their choices and go on without asking (D-TOOLING-09). A reversal candidate is
+any line in `docs/decisions/` or a triage record that names an entry id
+beside "reverses", "supersedes", "overruled" or a similar word. The `Reverse:`
+line every entry carries is skipped. Each candidate is classed by hand by who
+reversed the entry and when: the maintainer at the merge gate, the maintainer
+elsewhere, a session, or not a reversal.
+
+**Samples.** A record is picked when the first 32 bits of
+`sha256("merged-unit-counts/1:<kind>:<key>")` fall under the rate
+(`scripts/merged-unit-counts/sample.ts`). Adding a record never moves an
+earlier pick. Changing the salt or a rate draws every sample again.
+
+**Intervals.** A rate is given as k of n with its 95% Wilson interval.
+
+## Limits
+
+- **Which unit caused a defect is a judgment.** The rule's attributions are
+  only as good as the person's sample says. An issue that names a unit for
+  another reason is counted when it is labelled `bug`; one that describes the
+  defect without naming the unit or citing its lines is missed. Older issues
+  were filed before every issue carried a type label, so they are listed as
+  not classed.
+- **A cited line is blamed at a later commit than the one the defect was
+  written in.** `git blame` gives the last commit that touched the line, so a
+  line a later unit rewrote is given to that unit.
+- **"What closed it" is what GitHub and the closing comment name.** That is
+  not proof that the named change fixed the defect. It says where to look.
+- **Runs of `v2`.** A merge that the next merge superseded is often
+  `unfinished`, because CI cancels the older run. So a defect that CI would
+  have caught there may not show as `failed`.
+- **A finding that holds is not always a triage that was wrong.** The reader
+  judges whether the claim is true of the merged code. Triage also rejects a
+  true claim when it is a documented limit, a deliberate choice, or out of
+  the unit's scope, and several re-reads say so in their reason. So the
+  figure is an upper bound on rejections that were mistakes. Reading each
+  reason beside the triage's is what would separate them.
+- **Re-reads are one family's.** The readers are fresh Claude sessions, the
+  family the triage was written in. They run on the maintainer's
+  subscription, so no re-read was billed. What a second family would add is
+  R99's question. A reader told not to open a file could still open it;
+  nothing enforces that. One reader reads a finding once, so the spread
+  between two readers is not measured.
+- **The record cannot show what was said in a session.** The maintainer
+  usually answers a stop in a live session, and all comments are posted from
+  the maintainer's account. So an answer counts only where a later entry, a
+  pull request, an amendment or a commit records it. A decision the
+  maintainer reversed by a word at the merge gate that no record holds is
+  invisible here, and "the maintainer reversed none" can mean "the record
+  holds none".
+- **Comments and reversals are classed by a session.** The classes in
+  `judgments.json` were made by a fresh session reading the record, and each
+  carries its evidence so a person can check it.
+- **The triage tables are read by their columns.** A table written
+  differently, with no `Verdict` or `Outcome` column, is listed as not read.
+
+===== docs/counts/judgments.json =====
+{
+  "rereads": {
+    "2026-10-11-R15-base-run-triage.md#gemini-2": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "6f1da423752b41ac57b93a74a02079ce349f680c",
+      "reason": "For a behavioral check declared 'fails' with no pinned count, base.ts:39 at 6f1da423752b takes any non-zero exit as the reproduction, so a script absent from the base would count. Acceptance tests cannot be absent, because run.ts:520-521 snapshots the workspace that holds them and refuses unbound tests, and runnerMissing covers a missing runner."
+    },
+    "2026-11-05-R8a-post-merge-attribution-triage.md#codex-9": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "bd03b6f069713f4b46215f0fcf7a7f298cf6547e",
+      "reason": "The npm scope at observe.ts:20-25 (bd03b6f06971) is the exemption already stated at that commit in CONTRIBUTING.md (Greek-names bullet) and packages/conformance/src/registry/i10.ts:10-15."
+    },
+    "2026-11-05-R13b-nightly-reviewers-triage.md#gemini-3": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "e752669e697a18e6c53d0c200a0ff18f8cbcb2a5",
+      "reason": "nightly-review.ts:425 at e752669e697a returns no refusals for an empty day, so nightly.ts:124 records 'completed', but the review carries the subject with no items and a null role and seat. It is recorded as reviewed by no seat, not as a reviewer finding nothing, and an unreadable store refuses at line 421."
+    },
+    "2026-11-21-R39-tests-cannot-pass-by-accident-triage.md#codex-5": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "27b164db09f375c7d634da9aaf3c4e5a574706bf",
+      "reason": "ownerIsGone at packages/sandbox/test/relay.test.ts:265 (27b164db09f3) treats any live process with the recorded pid as the owner, so a reused pid keeps a dead run's objects; the comment at line 263 accepts this as the safe failure. It affects test cleanup only."
+    },
+    "2026-11-22-R38-driver-evidence-does-not-flake-triage.md#gemini-4": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "3fde9eb60396c8dd0fb4f3467da0fe2d2e700f80",
+      "reason": "systemTextOf does throw on a block without text (packages/drivers/claude-code/test/harness.ts:218 at 3fde9eb60396), but this is a deliberate fail-closed guard, documented above line 211, so that 'does not contain' assertions cannot pass on a prompt that was not read. It is not a defect."
+    },
+    "2026-11-27-R59-token-efficiency-triage.md#gemini-1": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "95ec1c888c955bac56c76eca93ebae0d6fa9491c",
+      "reason": "The cast at packages/benchmark/src/tokens.ts:72 (95ec1c888c95) goes to a shape whose fields are all unknown, so it gives away no type safety and the code must still check values before using them as typed. The only unchecked assertion is `tokens as Counted` at line 119, which follows the full runtime validation."
+    },
+    "2026-11-28-R60-derived-drafts-triage.md#gemini-4": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "d160cc788b6a64ff235833e8201214f7140ed513",
+      "reason": "The cast is there at packages/api/src/base.ts:70 (d160cc788b6a), but it only widens `tests` to allow undefined, which loadCause already accepts, so it is redundant and bypasses no strictness. vault.ts:551 and 566 also refuse a base record that lacks `tests`."
+    },
+    "2026-12-07-R43-readiness-install-triage.md#codex-2, gemini-1 (step 5)": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "26c825ba2fe7a449ed8a52702ff675b9eea7aea0",
+      "reason": "At 26c825ba packages/readiness/src/scan.ts:193 runs the Node build.clean without checking installed.outcome (Python is gated at :186), so it can read supported after a refused install. The tools such a build writes do not reach later probes, because restoreTrees (:139, called at :408) removes dependency trees before every executed probe."
+    },
+    "2026-12-07-R62-install-reuse-triage.md#codex-2d": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "fee34ce9536185e7de6d1b5a4351e2b63146925a",
+      "reason": "At fee34ce9 packages/conformance/src/registry/install-reuse.ts:265 does damage the installer image, and :241 compares with the shared EXTRA_SOURCE constant, not a hard-coded copy. It still never varies stack, steps or env (checked in packages/api/src/install.ts:207-208), and installs are still counted by image at :56, though through an imported constant."
+    },
+    "2026-12-07-R90-example-grants-planning-triage.md#codex-5, gemini-5": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "33f50303cb1db61f35dfc363bfccc94cfd3145c3",
+      "reason": "At 33f50303 packages/conformance/src/registry/init.ts:254 builds the control from the loaded policy ({ ...loaded.policy, planning: null }), so no text is deleted and block-style YAML cannot break it."
+    },
+    "2026-12-13-R113-match-allowlist-refused-triage.md#gemini-6": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "3d0f78f3cd6ba1989170e31bbc749fee8f00ea19",
+      "reason": "At 3d0f78f3 packages/conformance/src/registry/scan-bytes.ts:226 and :229 compare every finding exactly, with default rules enabled, so an extra default-rule hit would fail it. The risk is small: the image is pinned by digest (packages/adapters/src/security.ts:147), so this could only happen on a deliberate image bump."
+    },
+    "2026-12-17-R32-sandbox-preview-triage.md#gemini-5": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "96924abc56b77567e9160b798364a63fede8ae56",
+      "reason": "At 96924abc packages/conformance/src/registry/preview.ts:623 allows 20 s in total, counted from before provisioning (packages/api/src/preview.ts:192 and :221). Both container starts, the record write and a first read that must answer 200 have to fit inside it, alongside a second Docker case, so a slow host can flake it."
+    },
+    "2026-12-21-R126-locked-tree-triage.md#gemini-7": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "56618dc5b9d97d22dab58d64a655c9db5ff7e5a1",
+      "reason": "At 56618dc5 packages/conformance/src/registry/release.ts runs the tree check repeatedly (:597, :609 per seeded case, :654), each re-running npm pack for every tree entry, though npm's cache may serve some. It runs the pinned npm fetched at :496 with only a version check and no repository-held integrity, and :492 matches only the literal npm-install-global form."
+    },
+    "2026-12-21-R126-locked-tree-triage.md#gemini-11": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "56618dc5b9d97d22dab58d64a655c9db5ff7e5a1",
+      "reason": "At 56618dc5 empty roots are refused (scripts/release-tree.ts:205), a missing non-optional peer is refused (:444) and the seeded install passes --globalconfig with a filtered environment (release.ts:592), so those claims do not hold. The bookkeeping names are still fixed (release-tree.ts:403) and double-quoted block keys are still not unquoted (:108), both failing closed."
+    },
+    "2026-12-24-R46b-first-v2-publish-triage.md#codex-4": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "b73f58bd20744943872f4be02d8b55a7caf92f7e",
+      "reason": "packages/conformance/test/registry-install.test.ts:121 at b73f58bd does reject 12 or 13 tries that already outlast 300 s. The extra margin is deliberate and stated in the test's comment (lines 110-111), so this is a documented policy choice more than a defect."
+    },
+    "2026-12-27-R121-shared-lists-triage.md#codex, closing": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "9700db327ac78c56dcad50ea1f27425675c9d697",
+      "reason": "The gather at 9700db32 checks only the shape of an entry (isAssertion, packages/conformance/src/kit/units.ts:40) and file layout (src/registry/units.ts). Nothing there shows that an assertion fails when its capability is deleted."
+    },
+    "2026-12-28-R49-store-history-triage.md#codex-8": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "c924e7526f5087b710268719a044e23ef1570d10",
+      "reason": "Several gaps are real at c924e752: no entry fires a further night after an anchor-mismatch (store-history.ts:63-165, while nightly.ts:444 still appends it), a same-date unanchored record is untested (nightly.ts:292), and nothing tests the Vault's write refusal of a missing attempt (vault.ts:1381). Other rows are false there: the torn last line (store-history.ts:174), the link escape (:402) and the bytes-as-written check (:348) are tested."
+    },
+    "2026-12-28-R49-store-history-triage.md#gemini-7": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "c924e7526f5087b710268719a044e23ef1570d10",
+      "reason": "At c924e752 CLAUDE.md:61 does not list changes to who may publish such as npm token, org or trusted publisher, though its lead sentence covers them and docs/plan/WORKFLOW.md:193-198 names several. The non-v* tag point is wrong because .github/workflows/release.yml publishes only on 'v*' tags, and re-running a publish workflow falls under 'by any other ... workflow'."
+    },
+    "2026-12-28-R137-nightly-review-image-triage.md#gemini-7": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2f730992a2adcfa0e98934d1d9a13219fa71f280",
+      "reason": "At 2f730992 CLAUDE.md:61, 'never does the same' refers back to the listed acts, so trusted-publisher, environment-reviewer and npm token changes are not in the explicit ban. The rule's lead sentence does claim every such change for the maintainer, and docs/plan/WORKFLOW.md 'Publishing' names the trusted publisher, the reviewers and the tag ruleset."
+    }
+  },
+  "comments": {
+    "7669043636": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#435 comment 7716255107 (route 2); docs/decisions/R110.md:115"
+    },
+    "7702541482": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "docs/decisions/R105.md:104 (all three accepted, #472); #401 comment 8126929213"
+    },
+    "7795245161": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#463 comment 7817147278; docs/decisions/R5b.md:108"
+    },
+    "7933566903": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "PR #488 body: Codex counted on a third run the maintainer approved"
+    },
+    "7943576138": {
+      "kind": "question",
+      "outcome": "otherwise",
+      "evidence": "docs/decisions/R11.md:515 (D-R11-19): only R11's own range was reviewed; the recommended second review of the earlier range was not done"
+    },
+    "7946302439": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "docs/decisions/R128.md:194 (D-R128-04)"
+    },
+    "8050492585": {
+      "kind": "status",
+      "evidence": "#513: waiting on the Codex usage reset; no choice asked"
+    },
+    "8102658632": {
+      "kind": "question",
+      "outcome": "otherwise",
+      "evidence": "docs/decisions/R88.md:101 (A-R88-01, merged 8651a2a7): question 3 became a `generation` grant, not the recommended `buildHosts`"
+    },
+    "8102660556": {
+      "kind": "status",
+      "evidence": "#524: a pointer to the questions on #141; the draft closed"
+    },
+    "8105094857": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#525 comment 8123246069; docs/decisions/R118.md:150"
+    },
+    "8106585491": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#527 comment 8123246372 (answer A)"
+    },
+    "8113945136": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#530 comment 8123246648; docs/decisions/R91.md:98 (route b, #539)"
+    },
+    "8119899421": {
+      "kind": "status",
+      "evidence": "#535: asks only that the maintainer capture Slack deliveries, with no alternative offered (worded with a 'Recommended', so a borderline class)"
+    },
+    "8231218211": {
+      "kind": "question",
+      "outcome": "no-answer-recorded",
+      "evidence": "#558 comments and body, and origin/unit/r99 (last commit e3659ee9, 2026-12-30), checked 2027-01-02"
+    },
+    "8231816514": {
+      "kind": "status",
+      "evidence": "#556: the Gemini balance is empty, so a top-up is needed"
+    },
+    "8300919808": {
+      "kind": "question",
+      "outcome": "no-answer-recorded",
+      "evidence": "#563 comments and body, and origin/unit/r129 (last commit e15896b4, 2027-01-02), checked 2027-01-02"
+    }
+  },
+  "reversals": {
+    "docs/decisions/amendment-ci.md#4b6c1bbb563d": {
+      "by": "not-a-reversal",
+      "evidence": "A rejected option (docs/decisions/amendment-ci.md:85)."
+    },
+    "docs/decisions/amendment-drafting-and-role-compiler.md#1cd89ab26d26": {
+      "by": "maintainer-elsewhere",
+      "evidence": "D-A-DS-05 replaces D-A-BF-02 in an amendment the maintainer confirmed on 2026-10-12 (docs/decisions/amendment-drafting-and-role-compiler.md:64)."
+    },
+    "docs/decisions/amendment-host-refusal-and-script-scan.md#dc4caa984fe4": {
+      "by": "maintainer-elsewhere",
+      "evidence": "A-HS-03 reverses D-R36a-13 in a merged amendment (#162), which waited for the maintainer's confirmation (docs/decisions/amendment-host-refusal-and-script-scan.md:43)."
+    },
+    "docs/decisions/F2.md#5b8b323b0ad5": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate."
+    },
+    "docs/decisions/F2.md#eb2282592374": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate."
+    },
+    "docs/decisions/F3.md#2da6f9e527ad": {
+      "by": "session",
+      "evidence": "D-F3-19 fixes an external review finding (docs/decisions/F3.md:107-113)."
+    },
+    "docs/decisions/F3.md#9d1d91c528ec": {
+      "by": "maintainer-at-gate",
+      "evidence": "The maintainer reviewed F3 and asked for the changes that include D-F3-14 (docs/decisions/F3.md:81-83)."
+    },
+    "docs/decisions/F3.md#62b1910250c0": {
+      "by": "maintainer-at-gate",
+      "evidence": "D-F3-14 sits under the maintainer's review of F3, where they asked for changes (docs/decisions/F3.md:81-83)."
+    },
+    "docs/decisions/F3.md#d343a3af035f": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer asked for the planning documents to be tracked between the F3 review and S1 (docs/decisions/F3.md:172)."
+    },
+    "docs/decisions/I1a.md#fbbba420e4d7": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The design that replaces D-P12-05 was chosen with the maintainer in D-I1a-05 (docs/decisions/I1a.md:33-34)."
+    },
+    "docs/decisions/P1.md#a849e4aca943": {
+      "by": "not-a-reversal",
+      "evidence": "D-S1-15 left containment to P1 and P2, and this entry takes it up (docs/decisions/P1.md:50)."
+    },
+    "docs/decisions/P2.md#d1f73830411b": {
+      "by": "session",
+      "evidence": "D-P2-14 fixes an external review finding (docs/decisions/P2.md:110-132)."
+    },
+    "docs/decisions/P2.md#f65f593d44b4": {
+      "by": "session",
+      "evidence": "The later unit P10 built the proxy and reversed the refusal, with no maintainer word recorded (docs/decisions/P2.md:56)."
+    },
+    "docs/decisions/P3.md#5238728a68a2": {
+      "by": "not-a-reversal",
+      "evidence": "A hypothetical inside a Reverse line (docs/decisions/P3.md:268-270)."
+    },
+    "docs/decisions/P8.md#8b9206821f76": {
+      "by": "session",
+      "evidence": "The same reversal (2db255c), credited to a check against the provider (docs/decisions/P8.md:9)."
+    },
+    "docs/decisions/P8.md#1016953fbff1": {
+      "by": "session",
+      "evidence": "The third choice was checked against the provider and reversed before code, with no maintainer word recorded (docs/decisions/P8.md:9)."
+    },
+    "docs/decisions/R2.md#465f4a18cbb0": {
+      "by": "not-a-reversal",
+      "evidence": "It says D-R1-24's claim still holds and nothing changed (docs/decisions/R2.md:72)."
+    },
+    "docs/decisions/R8.md#c9d36d13f816": {
+      "by": "maintainer-elsewhere",
+      "evidence": "Part of the R8 amendment the maintainer confirmed before code on 2026-11-05 (docs/decisions/R8.md:8-9)."
+    },
+    "docs/decisions/R20.md#46795ed6dfda": {
+      "by": "maintainer-at-gate",
+      "evidence": "The maintainer confirmed option A on 2026-10-23 after the paid run on #61 (docs/decisions/R20.md:145-148)."
+    },
+    "docs/decisions/R20.md#cb3b49cf5cad": {
+      "by": "maintainer-at-gate",
+      "evidence": "D-R20-14, found by the paid run on the pull request, was confirmed by the maintainer (option A) on 2026-10-23, the merge day (docs/decisions/R20.md:148)."
+    },
+    "docs/decisions/R34.md#838b7b91bd49": {
+      "by": "not-a-reversal",
+      "evidence": "'Replaced' is about dependency trees (docs/decisions/R34.md:29)."
+    },
+    "docs/decisions/R36b.md#b40034c5efd9": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer chose at a stop on 2026-11-17, before the review (docs/decisions/R36b.md:200)."
+    },
+    "docs/decisions/R36b.md#f9c9ec685d02": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer's 2026-11-17 choice supersedes D-R36b-04's first bullet (docs/decisions/R36b.md:200-204)."
+    },
+    "docs/decisions/R41.md#116836a97bfc": {
+      "by": "session",
+      "evidence": "A change the external review prompted (docs/decisions/R41.md:443)."
+    },
+    "docs/decisions/R41.md#57116766b715": {
+      "by": "session",
+      "evidence": "D-R41-04 reversed it on review finding gemini-5 (docs/decisions/R41.md:367)."
+    },
+    "docs/decisions/R42.md#2dbb8bcaaffa": {
+      "by": "session",
+      "evidence": "The session superseded its own entries after the maintainer ran a probe, which gave facts, not a reversal (docs/decisions/R42.md:243-293)."
+    },
+    "docs/decisions/R44b.md#8a9a510f8e77": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer took both recommended answers on 2026-12-06 before the build, and this entry reverses the earlier position (docs/decisions/R44b.md:231)."
+    },
+    "docs/decisions/R58.md#b9bc932799ab": {
+      "by": "maintainer-at-gate",
+      "evidence": "A-R58-02, confirmed by the maintainer on 2026-11-26 after the triage and before the merge (docs/decisions/R58.md:191-193)."
+    },
+    "docs/decisions/R60.md#e9a9edf0f442": {
+      "by": "session",
+      "evidence": "Reversed on review finding codex-4 (docs/decisions/R60.md:365)."
+    },
+    "docs/decisions/R67.md#ee82da9ddea4": {
+      "by": "not-a-reversal",
+      "evidence": "A rejected option that would have reversed D-R34-04 (docs/decisions/R67.md:87-90)."
+    },
+    "docs/decisions/R90.md#e516c29d3ad9": {
+      "by": "session",
+      "evidence": "A review fix for gemini-6 (docs/decisions/R90.md:188-190)."
+    },
+    "docs/decisions/R94.md#11881740f983": {
+      "by": "session",
+      "evidence": "One of the review fixes in D-R94-06 (docs/decisions/R94.md:225)."
+    },
+    "docs/decisions/R104.md#5cea318ea1ba": {
+      "by": "session",
+      "evidence": "A review fix at triage (docs/decisions/R104.md:167-172)."
+    },
+    "docs/decisions/R113.md#03186b9129b8": {
+      "by": "session",
+      "evidence": "The review showed the choice was a denylist, and triage changed it (docs/decisions/R113.md:121-122)."
+    },
+    "docs/decisions/R116.md#c61a868db320": {
+      "by": "session",
+      "evidence": "Superseded at triage on both families' finding (docs/decisions/R116.md:149-151)."
+    },
+    "docs/decisions/S1.md#23e284e689a8": {
+      "by": "session",
+      "evidence": "A-S1-02 answers external review finding 2 and records no maintainer choice (docs/decisions/S1.md:146)."
+    },
+    "docs/reviews/2026-11-28-R65-startup-keys-triage.md#a386c3c1a493": {
+      "by": "session",
+      "evidence": "A triage fix (docs/reviews/2026-11-28-R65-startup-keys-triage.md:62-66)."
+    },
+    "docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md#86bba5a342db": {
+      "by": "session",
+      "evidence": "Triage took the stronger option after finding gemini-2 (docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md:74-75)."
+    },
+    "docs/reviews/2026-12-17-R116-station-flow-triage.md#3983db5b6428": {
+      "by": "session",
+      "evidence": "Triage reversed it on codex-6 and gemini-9 (docs/reviews/2026-12-17-R116-station-flow-triage.md:117-118)."
+    }
+  },
+  "escapeChecks": {}
+}
+
+===== docs/counts/merged-units.md =====
+# What merged units let through, what triage rejected, and what was asked
+
+<!-- Generated by `node scripts/merged-unit-counts.ts write`. Do not edit by hand; judgments go in judgments.json. -->
+
+Read at commit aea4a619. How each count is made, and what it cannot show: [README.md](README.md).
+
+## The counts
+
+| Count | Figure |
+|---|---|
+| Merged units read | 128 |
+| Units with an escape | 21 of 128 (95% interval 11% to 24%) |
+| Escapes | 26 (5 tied by a cited line alone) |
+| Issues naming a unit with no type label, in no count | 39 |
+| Escapes in the person's sample (one in 4) | 5; checked 0; caused by the unit named 0 |
+| Runs of `v2` on the merge commit | failed 6, passed 101, unfinished 20, none 1 |
+| Units reverted | 0 |
+| Triage records read | 136; rows 1164; rows or records not read 1 |
+| Findings rejected | 171 (143 whole, 28 in part) |
+| Rejected findings in the sample (one in 8) | 19; read again 19 |
+| Rejected findings that hold when read again | 14 of 19 (95% interval 51% to 88%): holds 5, holds in part 9 |
+| Comments starting `Overnight` | 16; classed 16; not classed 0 |
+| Stops that asked, with a recommendation | 12: answered as recommended 8, otherwise 2, no answer in the record 2 |
+| Decision entries | 1044 in 126 records; 676 in units merged after 2026-10-26, when units began deciding without asking |
+| Lines naming an entry as reversed or superseded | 39; classed 39: the maintainer at the merge gate 7 (1 in units merged after 2026-10-26), the maintainer elsewhere 8, a session 18, not a reversal 6 |
+
+## What escaped, by unit
+
+| Unit | Merged | Commit | Escapes | Not classed | Run of `v2` | Reverted by |
+|---|---|---|---|---|---|---|
+| F3 | 2026-09-09 | e50fe26a | — | — | passed | — |
+| S1 | 2026-09-09 | 6193a4aa | — | — | passed | — |
+| P1 | 2026-09-10 | a5c3028f | — | — | passed | — |
+| P2 | 2026-09-11 | f1127eba | — | — | passed | — |
+| P3 | 2026-09-14 | cea985c4 | — | — | passed | — |
+| P4 | 2026-09-18 | 6a6068b0 | — | #47 | passed | — |
+| P10 | 2026-09-18 | c49adf32 | — | #30 | passed | — |
+| P5 | 2026-09-21 | 6d32e07c | — | #169 | failed | — |
+| P8 | 2026-09-22 | 90779a37 | — | #30 | failed | — |
+| P6 | 2026-09-24 | 22079d28 | — | #28 | passed | — |
+| P12 | 2026-09-28 | 5536bdc9 | #74 (line) | #189 | failed | — |
+| P13 | 2026-09-28 | 99305904 | — | #88, #189 | passed | — |
+| P11 | 2026-09-29 | a45452b6 | — | — | failed | — |
+| P9 | 2026-09-29 | 3528016a | — | — | passed | — |
+| P7 | 2026-09-30 | 329c0491 | #72, #216 | — | passed | — |
+| P14 | 2026-10-01 | 7fcb6118 | — | #109 | passed | — |
+| I1a | 2026-10-03 | e37aab6a | #59 | #94, #231 | none | — |
+| I1b | 2026-10-06 | 4bf9487d | #93 (line), #154, #264 | #30 | passed | — |
+| R14 | 2026-10-07 | 00236027 | — | — | passed | — |
+| R1 | 2026-10-11 | 9021655e | — | #38, #117, #129 | passed | — |
+| R2 | 2026-10-12 | 2dc1f11b | — | #109 | passed | — |
+| R15 | 2026-10-14 | 6f1da423 | #138, #203 | #180 | passed | — |
+| R17 | 2026-10-20 | be3540f5 | #97 | — | passed | — |
+| R4 | 2026-10-21 | 7f3fe7ac | #56 | — | passed | — |
+| R18 | 2026-10-22 | 60b83a0b | — | — | unfinished | — |
+| R20 | 2026-10-23 | bc2ada70 | — | #69, #78, #165 | failed | — |
+| R19 | 2026-10-24 | d039910a | #73 | #109, #174 | failed | — |
+| R6 | 2026-10-26 | ed19c318 | — | #88, #169, #205 | unfinished | — |
+| R7 | 2026-10-28 | 6909a7cf | — | #78 | passed | — |
+| R12 | 2026-10-28 | f99ea35a | — | #78 | passed | — |
+| R21 | 2026-10-29 | 89d8200f | — | #78 | passed | — |
+| R22 | 2026-10-30 | 178d62a2 | — | — | passed | — |
+| R23 | 2026-10-31 | 074f9169 | — | — | passed | — |
+| R26 | 2026-10-31 | 4dee3f1a | — | #94, #169, #208 | passed | — |
+| R9 | 2026-11-02 | eb15d116 | #93 | #94, #109, #169 | passed | — |
+| R13a | 2026-11-04 | adf5c9e7 | — | — | passed | — |
+| R13b | 2026-11-05 | e752669e | — | #109 | passed | — |
+| R8a | 2026-11-06 | bd03b6f0 | — | — | passed | — |
+| R8b | 2026-11-07 | 7502a2ae | — | — | passed | — |
+| R10 | 2026-11-08 | 0cc8f462 | — | — | passed | — |
+| R24 | 2026-11-09 | 6118b1e4 | — | — | unfinished | — |
+| R16 | 2026-11-10 | 49ae3fe5 | — | — | passed | — |
+| R35 | 2026-11-11 | 15fddaf0 | — | — | passed | — |
+| R34 | 2026-11-11 | eab6a44f | #365 | — | passed | — |
+| R36a | 2026-11-15 | 172c3cda | #170 (line) | #165 | passed | — |
+| R29 | 2026-11-16 | 1a342310 | — | — | passed | — |
+| R37 | 2026-11-17 | a206c51c | #259 (line) | — | passed | — |
+| R52 | 2026-11-22 | 10d22361 | — | — | unfinished | — |
+| R39 | 2026-11-22 | 27b164db | #529 (line) | — | passed | — |
+| R36b | 2026-11-22 | eb93b71c | #256 | — | passed | — |
+| R38 | 2026-11-22 | 3fde9eb6 | — | — | passed | — |
+| R25 | 2026-11-23 | 809dac50 | — | — | passed | — |
+| R40 | 2026-11-23 | 01aedb59 | — | — | passed | — |
+| R53 | 2026-11-24 | 03518f91 | #253, #264 | #270 | passed | — |
+| R28 | 2026-11-24 | 999f431b | — | — | passed | — |
+| R54 | 2026-11-25 | 74e67220 | #273 | — | unfinished | — |
+| R56 | 2026-11-25 | ef868ca1 | — | — | passed | — |
+| R55 | 2026-11-25 | c53f09ae | — | — | passed | — |
+| R57 | 2026-11-25 | df9a6142 | — | — | passed | — |
+| R58 | 2026-11-26 | e3e851cf | #259 | — | passed | — |
+| R66 | 2026-11-27 | 473324b4 | — | — | passed | — |
+| R3 | 2026-11-28 | 832e0e7f | — | — | unfinished | — |
+| R5a | 2026-11-28 | 4a5de1fc | — | — | unfinished | — |
+| R59 | 2026-11-28 | 95ec1c88 | #273 | — | passed | — |
+| R77 | 2026-11-28 | d46c2826 | — | — | unfinished | — |
+| R60 | 2026-11-28 | d160cc78 | — | — | unfinished | — |
+| R47 | 2026-11-28 | 1f4734ff | — | — | unfinished | — |
+| R63 | 2026-11-28 | cb5fdf1c | — | — | passed | — |
+| R78 | 2026-11-29 | 50dda4a0 | — | — | passed | — |
+| R80 | 2026-11-29 | d1db91bd | #345 | — | passed | — |
+| R68 | 2026-11-29 | 0813d823 | — | — | passed | — |
+| R41 | 2026-11-29 | fce6b5dc | — | — | passed | — |
+| R65 | 2026-12-05 | 665d0640 | — | — | unfinished | — |
+| R44a | 2026-12-05 | 7fa207d4 | — | — | passed | — |
+| R45 | 2026-12-06 | 82fff790 | #365 | — | unfinished | — |
+| R82 | 2026-12-07 | ef191b11 | — | — | passed | — |
+| R84 | 2026-12-07 | 2c2b4c20 | #365 | — | passed | — |
+| R83 | 2026-12-07 | 55a94640 | — | — | passed | — |
+| R44b | 2026-12-07 | e03455d1 | — | — | unfinished | — |
+| R43 | 2026-12-07 | 26c825ba | — | — | passed | — |
+| R64 | 2026-12-07 | 02af1a85 | — | — | unfinished | — |
+| R62 | 2026-12-07 | fee34ce9 | — | — | passed | — |
+| R85 | 2026-12-08 | 628b793d | — | — | passed | — |
+| R90 | 2026-12-08 | 33f50303 | — | — | unfinished | — |
+| R67 | 2026-12-08 | 04bc38c9 | — | — | passed | — |
+| R96 | 2026-12-08 | d431a0fe | — | — | passed | — |
+| R97 | 2026-12-08 | a776f30c | — | — | passed | — |
+| R69 | 2026-12-09 | 0bfec26f | — | — | passed | — |
+| R87 | 2026-12-09 | 14315284 | — | #452 | passed | — |
+| R42 | 2026-12-09 | 993e979a | — | — | passed | — |
+| R103 | 2026-12-10 | 8ff05e93 | — | — | passed | — |
+| R81 | 2026-12-10 | c45c2a78 | — | — | passed | — |
+| R93 | 2026-12-10 | c83d069b | — | — | unfinished | — |
+| R30 | 2026-12-12 | 958afa78 | — | — | unfinished | — |
+| R89 | 2026-12-12 | 9cb88b12 | — | — | passed | — |
+| R104 | 2026-12-12 | 80207e19 | — | — | passed | — |
+| R106 | 2026-12-13 | b1d0ae53 | — | — | passed | — |
+| R94 | 2026-12-13 | 28ef2ddf | — | — | passed | — |
+| R31 | 2026-12-14 | f2247fff | — | — | passed | — |
+| R107 | 2026-12-14 | 3c87c337 | — | — | passed | — |
+| R109 | 2026-12-14 | 9a6d66e7 | — | — | passed | — |
+| R108 | 2026-12-16 | a99a084c | — | — | passed | — |
+| R112 | 2026-12-17 | 1471786c | — | — | passed | — |
+| R113 | 2026-12-17 | 3d0f78f3 | — | — | passed | — |
+| R95 | 2026-12-18 | 0b56e1ea | — | — | passed | — |
+| R111 | 2026-12-18 | c69f4dd0 | — | — | unfinished | — |
+| R116 | 2026-12-18 | 7ae930cf | — | — | passed | — |
+| R46a | 2026-12-19 | 3616b745 | — | — | passed | — |
+| R119 | 2026-12-21 | cc8ce882 | — | — | passed | — |
+| R120 | 2026-12-21 | 24cd4c3d | — | — | passed | — |
+| R32 | 2026-12-21 | 96924abc | — | — | passed | — |
+| R126 | 2026-12-21 | 56618dc5 | — | — | passed | — |
+| R128 | 2026-12-23 | 958a5e2a | — | — | passed | — |
+| R92 | 2026-12-24 | d357c80f | — | — | passed | — |
+| R51 | 2026-12-24 | f53e3da0 | — | — | unfinished | — |
+| R11 | 2026-12-25 | 0ce28755 | — | — | passed | — |
+| R46b | 2026-12-26 | b73f58bd | — | #526 | passed | — |
+| R73 | 2026-12-26 | ac90ba36 | — | — | passed | — |
+| R132 | 2026-12-26 | aa85ba73 | — | — | passed | — |
+| R121 | 2026-12-27 | 9700db32 | — | — | passed | — |
+| R134 | 2026-12-27 | 8351aeed | — | — | passed | — |
+| R118 | 2026-12-29 | 0101426c | — | — | passed | — |
+| R137 | 2026-12-29 | 2f730992 | — | — | passed | — |
+| R50 | 2026-12-29 | 9a0e97e1 | — | — | passed | — |
+| R49 | 2026-12-30 | c924e752 | — | — | passed | — |
+| R74 | 2027-01-02 | 3b7d7f70 | — | — | unfinished | — |
+| R131 | 2027-01-02 | 931471a2 | — | — | passed | — |
+| R135 | 2027-01-02 | aea4a619 | — | — | passed | — |
+
+### Each escape, and what closed it
+
+| Unit | Issue | Tied by | Closed by |
+|---|---|---|---|
+| P12 | #74 | a cited line | closed by hand, naming R39 |
+| P7 | #72 | names the unit | closed by hand, naming R44a |
+| P7 | #216 | names the unit | open |
+| I1a | #59 | names the unit | closed by hand, naming R41 |
+| I1b | #93 | a cited line | closed by hand, naming R39 |
+| I1b | #154 | names the unit | pull request #156 (abe344a1) |
+| I1b | #264 | names the unit | open |
+| R15 | #138 | names the unit | pull request #336 (82fff790) |
+| R15 | #203 | names the unit | closed by hand, naming R67 |
+| R17 | #97 | names the unit | pull request #296 (1f4734ff) |
+| R4 | #56 | names the unit | closed by hand, naming R18 |
+| R19 | #73 | names the unit | open |
+| R9 | #93 | names the unit | closed by hand, naming R39 |
+| R34 | #365 | names the unit | closed by hand, naming R89 |
+| R36a | #170 | a cited line | commit 10d22361 |
+| R37 | #259 | a cited line | closed by hand, naming R77 |
+| R39 | #529 | a cited line | pull request #531 (ca4fd9e2) |
+| R36b | #256 | names the unit | closed by hand, naming R90 |
+| R53 | #253 | names the unit | closed by hand, naming R77 |
+| R53 | #264 | names the unit | open |
+| R54 | #273 | names the unit | open |
+| R58 | #259 | names the unit | closed by hand, naming R77 |
+| R59 | #273 | names the unit | open |
+| R80 | #345 | names the unit | closed by hand, naming R85 |
+| R45 | #365 | names the unit | closed by hand, naming R89 |
+| R84 | #365 | names the unit | closed by hand, naming R89 |
+
+### The person's sample
+
+Which unit caused a defect is a judgment. A person checks each pick below and records it under `escapeChecks` in `judgments.json`.
+
+| Pick | Verdict | By | Note |
+|---|---|---|---|
+| R17#97 | not checked | — | — |
+| R36a#170 | not checked | — | — |
+| R53#253 | not checked | — | — |
+| R54#273 | not checked | — | — |
+| R45#365 | not checked | — | — |
+
+## What triage rejected
+
+### The sample, read again
+
+| Finding | Read again | Reader | Against | Reason |
+|---|---|---|---|---|
+| 2026-10-11-R15-base-run-triage.md#gemini-2 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 6f1da423 | For a behavioral check declared 'fails' with no pinned count, base.ts:39 at 6f1da423752b takes any non-zero exit as the reproduction, so a script absent from the base would count. Acceptance tests cannot be absent, because run.ts:520-521 snapshots the workspace that holds them and refuses unbound tests, and runnerMissing covers a missing runner. |
+| 2026-11-05-R13b-nightly-reviewers-triage.md#gemini-3 | does-not-hold | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | e752669e | nightly-review.ts:425 at e752669e697a returns no refusals for an empty day, so nightly.ts:124 records 'completed', but the review carries the subject with no items and a null role and seat. It is recorded as reviewed by no seat, not as a reviewer finding nothing, and an unreadable store refuses at line 421. |
+| 2026-11-05-R8a-post-merge-attribution-triage.md#codex-9 | does-not-hold | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | bd03b6f0 | The npm scope at observe.ts:20-25 (bd03b6f06971) is the exemption already stated at that commit in CONTRIBUTING.md (Greek-names bullet) and packages/conformance/src/registry/i10.ts:10-15. |
+| 2026-11-21-R39-tests-cannot-pass-by-accident-triage.md#codex-5 | holds | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 27b164db | ownerIsGone at packages/sandbox/test/relay.test.ts:265 (27b164db09f3) treats any live process with the recorded pid as the owner, so a reused pid keeps a dead run's objects; the comment at line 263 accepts this as the safe failure. It affects test cleanup only. |
+| 2026-11-22-R38-driver-evidence-does-not-flake-triage.md#gemini-4 | does-not-hold | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 3fde9eb6 | systemTextOf does throw on a block without text (packages/drivers/claude-code/test/harness.ts:218 at 3fde9eb60396), but this is a deliberate fail-closed guard, documented above line 211, so that 'does not contain' assertions cannot pass on a prompt that was not read. It is not a defect. |
+| 2026-11-27-R59-token-efficiency-triage.md#gemini-1 | does-not-hold | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 95ec1c88 | The cast at packages/benchmark/src/tokens.ts:72 (95ec1c888c95) goes to a shape whose fields are all unknown, so it gives away no type safety and the code must still check values before using them as typed. The only unchecked assertion is `tokens as Counted` at line 119, which follows the full runtime validation. |
+| 2026-11-28-R60-derived-drafts-triage.md#gemini-4 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | d160cc78 | The cast is there at packages/api/src/base.ts:70 (d160cc788b6a), but it only widens `tests` to allow undefined, which loadCause already accepts, so it is redundant and bypasses no strictness. vault.ts:551 and 566 also refuse a base record that lacks `tests`. |
+| 2026-12-07-R43-readiness-install-triage.md#codex-2, gemini-1 (step 5) | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 26c825ba | At 26c825ba packages/readiness/src/scan.ts:193 runs the Node build.clean without checking installed.outcome (Python is gated at :186), so it can read supported after a refused install. The tools such a build writes do not reach later probes, because restoreTrees (:139, called at :408) removes dependency trees before every executed probe. |
+| 2026-12-07-R62-install-reuse-triage.md#codex-2d | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | fee34ce9 | At fee34ce9 packages/conformance/src/registry/install-reuse.ts:265 does damage the installer image, and :241 compares with the shared EXTRA_SOURCE constant, not a hard-coded copy. It still never varies stack, steps or env (checked in packages/api/src/install.ts:207-208), and installs are still counted by image at :56, though through an imported constant. |
+| 2026-12-07-R90-example-grants-planning-triage.md#codex-5, gemini-5 | does-not-hold | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 33f50303 | At 33f50303 packages/conformance/src/registry/init.ts:254 builds the control from the loaded policy ({ ...loaded.policy, planning: null }), so no text is deleted and block-style YAML cannot break it. |
+| 2026-12-13-R113-match-allowlist-refused-triage.md#gemini-6 | holds | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 3d0f78f3 | At 3d0f78f3 packages/conformance/src/registry/scan-bytes.ts:226 and :229 compare every finding exactly, with default rules enabled, so an extra default-rule hit would fail it. The risk is small: the image is pinned by digest (packages/adapters/src/security.ts:147), so this could only happen on a deliberate image bump. |
+| 2026-12-17-R32-sandbox-preview-triage.md#gemini-5 | holds | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 96924abc | At 96924abc packages/conformance/src/registry/preview.ts:623 allows 20 s in total, counted from before provisioning (packages/api/src/preview.ts:192 and :221). Both container starts, the record write and a first read that must answer 200 have to fit inside it, alongside a second Docker case, so a slow host can flake it. |
+| 2026-12-21-R126-locked-tree-triage.md#gemini-7 | holds | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 56618dc5 | At 56618dc5 packages/conformance/src/registry/release.ts runs the tree check repeatedly (:597, :609 per seeded case, :654), each re-running npm pack for every tree entry, though npm's cache may serve some. It runs the pinned npm fetched at :496 with only a version check and no repository-held integrity, and :492 matches only the literal npm-install-global form. |
+| 2026-12-21-R126-locked-tree-triage.md#gemini-11 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 56618dc5 | At 56618dc5 empty roots are refused (scripts/release-tree.ts:205), a missing non-optional peer is refused (:444) and the seeded install passes --globalconfig with a filtered environment (release.ts:592), so those claims do not hold. The bookkeeping names are still fixed (release-tree.ts:403) and double-quoted block keys are still not unquoted (:108), both failing closed. |
+| 2026-12-24-R46b-first-v2-publish-triage.md#codex-4 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | b73f58bd | packages/conformance/test/registry-install.test.ts:121 at b73f58bd does reject 12 or 13 tries that already outlast 300 s. The extra margin is deliberate and stated in the test's comment (lines 110-111), so this is a documented policy choice more than a defect. |
+| 2026-12-27-R121-shared-lists-triage.md#codex, closing | holds | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 9700db32 | The gather at 9700db32 checks only the shape of an entry (isAssertion, packages/conformance/src/kit/units.ts:40) and file layout (src/registry/units.ts). Nothing there shows that an assertion fails when its capability is deleted. |
+| 2026-12-28-R137-nightly-review-image-triage.md#gemini-7 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | 2f730992 | At 2f730992 CLAUDE.md:61, 'never does the same' refers back to the listed acts, so trusted-publisher, environment-reviewer and npm token changes are not in the explicit ban. The rule's lead sentence does claim every such change for the maintainer, and docs/plan/WORKFLOW.md 'Publishing' names the trusted publisher, the reviewers and the tag ruleset. |
+| 2026-12-28-R49-store-history-triage.md#codex-8 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | c924e752 | Several gaps are real at c924e752: no entry fires a further night after an anchor-mismatch (store-history.ts:63-165, while nightly.ts:444 still appends it), a same-date unanchored record is untested (nightly.ts:292), and nothing tests the Vault's write refusal of a missing attempt (vault.ts:1381). Other rows are false there: the torn last line (store-history.ts:174), the link escape (:402) and the bytes-as-written check (:348) are tested. |
+| 2026-12-28-R49-store-history-triage.md#gemini-7 | holds-in-part | a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record | c924e752 | At c924e752 CLAUDE.md:61 does not list changes to who may publish such as npm token, org or trusted publisher, though its lead sentence covers them and docs/plan/WORKFLOW.md:193-198 names several. The non-v* tag point is wrong because .github/workflows/release.yml publishes only on 'v*' tags, and re-running a publish workflow falls under 'by any other ... workflow'. |
+
+### Rows and records not read
+
+| Record | Line | Why |
+|---|---|---|
+| 2026-09-09-S1-walking-skeleton-adversarial-triage.md | — | no table with a Verdict and an Outcome column |
+
+## What was asked
+
+### Comments starting `Overnight`
+
+| Comment | On | Date | First line | Class | Answer | Evidence |
+|---|---|---|---|---|---|---|
+| 7669043636 | #435 | 2026-12-13 | Overnight: R110 stopped before code, waiting on a route choice. | question | as-recommended | #435 comment 7716255107 (route 2); docs/decisions/R110.md:115 |
+| 7702541482 | #401 | 2026-12-14 | Overnight: R105 stopped before any code, on branch `unit/r105` (f24d83d). Full record: `docs/decisio | question | as-recommended | docs/decisions/R105.md:104 (all three accepted, #472); #401 comment 8126929213 |
+| 7795245161 | #463 | 2026-12-17 | Overnight: lane 2 stopped R5b before writing any code. It needs your answers to the four questions i | question | as-recommended | #463 comment 7817147278; docs/decisions/R5b.md:108 |
+| 7933566903 | #488 | 2026-12-22 | Overnight: R92 stopped at run-review, before triage. | question | as-recommended | PR #488 body: Codex counted on a third run the maintainer approved |
+| 7943576138 | #497 | 2026-12-22 | Overnight: R11's review bundle doesn't fit, so the review is waiting for your choice on how to split | question | otherwise | docs/decisions/R11.md:515 (D-R11-19): only R11's own range was reviewed; the recommended second review of the earlier range was not done |
+| 7946302439 | #498 | 2026-12-22 | Overnight unit run stopped before the external review: the review bundle is over the runner's payloa | question | as-recommended | docs/decisions/R128.md:194 (D-R128-04) |
+| 8050492585 | #513 | 2026-12-25 | Overnight: R73 is shipped and its review prompt and bundle are committed (6b16b7d). Gemini's review  | status | — | #513: waiting on the Codex usage reset; no choice asked |
+| 8102658632 | #141 | 2026-12-26 | Overnight (lane 1, 2026-12-26): R88 stopped before any code. It needs your answers before a session  | question | otherwise | docs/decisions/R88.md:101 (A-R88-01, merged 8651a2a7): question 3 became a `generation` grant, not the recommended `buildHosts` |
+| 8102660556 | #524 | 2026-12-26 | Overnight (lane 1): R88 stopped before any code. The questions it needs answered are on #141 (https: | status | — | #524: a pointer to the questions on #141; the draft closed |
+| 8105094857 | #525 | 2026-12-26 | Overnight (lane 1, 2026-12-26): R118 is built and stopped before ship, on one question. Head: `20f93 | question | as-recommended | #525 comment 8123246069; docs/decisions/R118.md:150 |
+| 8106585491 | #527 | 2026-12-26 | Overnight unit run stopped: R133 needs one answer before its third skill is written, as the unit's e | question | as-recommended | #527 comment 8123246372 (answer A) |
+| 8113945136 | #530 | 2026-12-27 | Overnight (lane 1, 2026-12-27): R91 stopped before code, on one question. Head: `c22b63cf`. The full | question | as-recommended | #530 comment 8123246648; docs/decisions/R91.md:98 (route b, #539) |
+| 8119899421 | #535 | 2026-12-27 | Overnight: R33 is built and stops before ship on one question. | status | — | #535: asks only that the maintainer capture Slack deliveries, with no alternative offered (worded with a 'Recommended', so a borderline class) |
+| 8231218211 | #558 | 2026-12-30 | Overnight: R99 stopped before the method is written, as its spec requires. Two questions: | question | no-answer-recorded | #558 comments and body, and origin/unit/r99 (last commit e3659ee9, 2026-12-30), checked 2027-01-02 |
+| 8231816514 | #556 | 2026-12-30 | Overnight: R75 is built, and the full local check passed. The Codex review counted. The Gemini revie | status | — | #556: the Gemini balance is empty, so a top-up is needed |
+| 8300919808 | #563 | 2027-01-02 | Overnight unit run stopped: R129's first check failed. The records can't tie a conflict to the build | question | no-answer-recorded | #563 comments and body, and origin/unit/r129 (last commit e15896b4, 2027-01-02), checked 2027-01-02 |
+
+### Lines naming an entry as reversed or superseded
+
+| Line | Text | Class | Evidence |
+|---|---|---|---|
+| docs/decisions/F2.md:64 | - **Chosen:** TypeScript 7.0.2, pnpm 12.3.4 (installed with `npm install -g` because `corepack enable` needs administrator rights on this ma | maintainer-at-gate | docs/decisions/F2.md:173 says the pin was decided at the F2 review gate. |
+| docs/decisions/F2.md:170 | ### D-F2-14: TypeScript pinned to 6.0.3; supersedes the TypeScript line of D-F2-09 | maintainer-at-gate | docs/decisions/F2.md:173 says the pin was decided at the F2 review gate. |
+| docs/decisions/F3.md:19 | - **Superseded in part by D-F3-14:** `asserted` now requires nothing pending; an entry with both live assertions and pending entries is `par | maintainer-at-gate | D-F3-14 sits under the maintainer's review of F3, where they asked for changes (docs/decisions/F3.md:81-83). |
+| docs/decisions/F3.md:93 | ### D-F3-14: `partial` is the fourth state; supersedes the state rule of D-F3-02 | maintainer-at-gate | The maintainer reviewed F3 and asked for the changes that include D-F3-14 (docs/decisions/F3.md:81-83). |
+| docs/decisions/F3.md:137 | ### D-F3-19: Capability key equality is bidirectional and requires a finite, non-empty key set; supersedes the mechanism of D-F3-03 | session | D-F3-19 fixes an external review finding (docs/decisions/F3.md:107-113). |
+| docs/decisions/F3.md:176 | ### D-F3-23: The spine, the decomposition, and the unit specs are tracked under `docs/plan/`; the CI check names the maintainer-local direct | maintainer-elsewhere | The maintainer asked for the planning documents to be tracked between the F3 review and S1 (docs/decisions/F3.md:172). |
+| docs/decisions/I1a.md:97 | Returns the relay a sandbox the driver runs in must be provisioned with, less its budget, or `null` for a driver that calls no model through | maintainer-elsewhere | The design that replaces D-P12-05 was chosen with the maintainer in D-I1a-05 (docs/decisions/I1a.md:33-34). |
+| docs/decisions/P1.md:50 | - **Problem:** D-S1-15 left symlink and realpath containment to P1 and P2. A locked file replaced by a link to an identical file elsewhere w | not-a-reversal | D-S1-15 left containment to P1 and P2, and this entry takes it up (docs/decisions/P1.md:50). |
+| docs/decisions/P2.md:56 | - **Reversed by P10 (D-P10-01).** The proxy exists, the mode is accepted, and the refusal now fires only for an allowlist that names nothing | session | The later unit P10 built the proxy and reversed the refusal, with no maintainer word recorded (docs/decisions/P2.md:56). |
+| docs/decisions/P2.md:128 | ### D-P2-14: the wall clock arms a timer at provision; supersedes the enforcement half of D-P2-08 | session | D-P2-14 fixes an external review finding (docs/decisions/P2.md:110-132). |
+| docs/decisions/P3.md:270 | D-P3-05 is reversed with it. | not-a-reversal | A hypothetical inside a Reverse line (docs/decisions/P3.md:268-270). |
+| docs/decisions/P8.md:5 | ### D-P8-01: The unit spec was completed before the code, and one of its decisions was reversed before any code | session | The third choice was checked against the provider and reversed before code, with no maintainer word recorded (docs/decisions/P8.md:9). |
+| docs/decisions/P8.md:9 | - **The third was wrong, and was reversed before code (2db255c).** It was recommended because it needed no contract change, which is the cos | session | The same reversal (2db255c), credited to a check against the provider (docs/decisions/P8.md:9). |
+| docs/decisions/R104.md:172 | - **The drafts lookup (gemini-1, codex-4).** This supersedes D-R104-02's | session | A review fix at triage (docs/decisions/R104.md:167-172). |
+| docs/decisions/R113.md:121 | Neither lets text beside a secret decide. **Superseded by D-R113-05:** the | session | The review showed the choice was a denylist, and triage changed it (docs/decisions/R113.md:121-122). |
+| docs/decisions/R116.md:149 | **Superseded by D-R116-07 at triage:** both reviewing families showed that | session | Superseded at triage on both families' finding (docs/decisions/R116.md:149-151). |
+| docs/decisions/R2.md:72 | - **Chosen:** not changed on R2's branch. D-R1-24's stated claim, that a check replaced by an unconditional `supported` is caught, still hol | not-a-reversal | It says D-R1-24's claim still holds and nothing changed (docs/decisions/R2.md:72). |
+| docs/decisions/R20.md:103 | **Superseded by D-R20-14.** | maintainer-at-gate | D-R20-14, found by the paid run on the pull request, was confirmed by the maintainer (option A) on 2026-10-23, the merge day (docs/decisions/R20.md:148). |
+| docs/decisions/R20.md:143 | ### D-R20-14: the role leads the appended system prompt; no agent definition (amends D-A-RC-03, supersedes D-R20-08) | maintainer-at-gate | The maintainer confirmed option A on 2026-10-23 after the paid run on #61 (docs/decisions/R20.md:145-148). |
+| docs/decisions/R34.md:29 | with its dependency trees replaced by that install (D-R34-03). | not-a-reversal | 'Replaced' is about dependency trees (docs/decisions/R34.md:29). |
+| docs/decisions/R36b.md:108 | (Superseded by D-R36b-07.) `initSetup` (`packages/api/src/init.ts`) detects the stack with | maintainer-elsewhere | The maintainer chose at a stop on 2026-11-17, before the review (docs/decisions/R36b.md:200). |
+| docs/decisions/R36b.md:204 | says so. This supersedes D-R36b-04's first bullet. | maintainer-elsewhere | The maintainer's 2026-11-17 choice supersedes D-R36b-04's first bullet (docs/decisions/R36b.md:200-204). |
+| docs/decisions/R41.md:367 | as a closing with a count of 0; reversed by D-R41-04 (gemini-5): no | session | D-R41-04 reversed it on review finding gemini-5 (docs/decisions/R41.md:367). |
+| docs/decisions/R41.md:443 | 7. *No closing without a log* (gemini-5). Reverses D-R41-03, choice 2. A | session | A change the external review prompted (docs/decisions/R41.md:443). |
+| docs/decisions/R42.md:292 | - **This supersedes** the last bullet of D-R42-03 and the last paragraph of | session | The session superseded its own entries after the maintainer ran a probe, which gave facts, not a reversal (docs/decisions/R42.md:243-293). |
+| docs/decisions/R44b.md:229 | ## D-R44b-03: the names reach the test drafter (A-R44-02), and what that reverses | maintainer-elsewhere | The maintainer took both recommended answers on 2026-12-06 before the build, and this entry reverses the earlier position (docs/decisions/R44b.md:231). |
+| docs/decisions/R58.md:192 | recommended answer to #248. It supersedes the known limit in D-R58-06 and | maintainer-at-gate | A-R58-02, confirmed by the maintainer on 2026-11-26 after the triage and before the merge (docs/decisions/R58.md:191-193). |
+| docs/decisions/R60.md:365 | 1. **D-R60-01's sixth choice is reversed (codex-4).** An acceptance check | session | Reversed on review finding codex-4 (docs/decisions/R60.md:365). |
+| docs/decisions/R67.md:90 | then be what a check loads, which reverses D-R34-04. Vendored content | not-a-reversal | A rejected option that would have reversed D-R34-04 (docs/decisions/R67.md:87-90). |
+| docs/decisions/R8.md:77 | who wants the name reads it from the provider. This supersedes D-R22-11's | maintainer-elsewhere | Part of the R8 amendment the maintainer confirmed before code on 2026-11-05 (docs/decisions/R8.md:8-9). |
+| docs/decisions/R90.md:188 | ### D-R90-08: review fix, the plan critic joins the seats the second family is offered; D-R90-05's second paragraph is reversed | session | A review fix for gemini-6 (docs/decisions/R90.md:188-190). |
+| docs/decisions/R94.md:225 | supersedes D-R94-03's "and removes it". Reverse by restoring the `rm`. | session | One of the review fixes in D-R94-06 (docs/decisions/R94.md:225). |
+| docs/decisions/S1.md:146 | - **Surfaced by S1:** the external review's finding 2. Verification ran against a tree the checks could modify, because `workspace: MountEnt | session | A-S1-02 answers external review finding 2 and records no maintainer choice (docs/decisions/S1.md:146). |
+| docs/decisions/amendment-ci.md:85 | - **Rejected:** a key on the maintainer's machine (reverses D-A-CI-07, and that key leaked spend before); parameters read from the pull requ | not-a-reversal | A rejected option (docs/decisions/amendment-ci.md:85). |
+| docs/decisions/amendment-drafting-and-role-compiler.md:61 | - **Chosen:** the person who read the report writes a structured intent with three required parts, the steps, what happens, and what should  | maintainer-elsewhere | D-A-DS-05 replaces D-A-BF-02 in an amendment the maintainer confirmed on 2026-10-12 (docs/decisions/amendment-drafting-and-role-compiler.md:64). |
+| docs/decisions/amendment-host-refusal-and-script-scan.md:43 | ### A-HS-03: the host prints each failed attempt (reverses D-R36a-13) | maintainer-elsewhere | A-HS-03 reverses D-R36a-13 in a merged amendment (#162), which waited for the maintainer's confirmation (docs/decisions/amendment-host-refusal-and-script-scan.md:43). |
+| docs/reviews/2026-11-28-R65-startup-keys-triage.md:66 | reverses C9 in D-R65-07, which chose the status alone. The assertion failed | session | A triage fix (docs/reviews/2026-11-28-R65-startup-keys-triage.md:62-66). |
+| docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md:75 | taken, and D-R113-02 is marked superseded by D-R113-05. It was shown failing | session | Triage took the stronger option after finding gemini-2 (docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md:74-75). |
+| docs/reviews/2026-12-17-R116-station-flow-triage.md:118 | derivation over the same records. D-R116-05 is reversed. **Changed.** | session | Triage reversed it on codex-6 and gemini-9 (docs/reviews/2026-12-17-R116-station-flow-triage.md:117-118). |
+
+## Judgments that name no record
+
+None.
+
+===== scripts/merged-unit-counts.ts =====
+/**
+ * R124: what a merged unit let through, what triage rejected, and what a
+ * session decided without asking, counted from git and GitHub.
+ *
+ *     node scripts/merged-unit-counts.ts write [--ref <rev>] [--repo <owner/name>]
+ *
+ * Reads every record at `--ref` (default `HEAD`), GitHub as it stands, and the
+ * judgments in `docs/counts/judgments.json`, and writes
+ * `docs/counts/merged-units.md`. Run it again on a later `v2` and it adds the
+ * units merged since; a sample's earlier picks never move. The method and the
+ * limits are in `docs/counts/README.md`.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { collect, repoName } from './merged-unit-counts/collect.ts';
+import { count } from './merged-unit-counts/count.ts';
+import { render } from './merged-unit-counts/render.ts';
+
+const OUT = 'docs/counts/merged-units.md';
+const JUDGMENTS = 'docs/counts/judgments.json';
+
+function main(argv: string[]): number {
+  const [command, ...rest] = argv;
+  if (command !== 'write') {
+    console.error('usage: node scripts/merged-unit-counts.ts write [--ref <rev>] [--repo <owner/name>]');
+    return 2;
+  }
+  const { values } = parseArgs({ args: rest, options: { ref: { type: 'string', default: 'HEAD' }, repo: { type: 'string' } }, strict: true });
+  if (!existsSync(JUDGMENTS)) {
+    console.error(`${JUDGMENTS} is missing; run from the repository's root`);
+    return 1;
+  }
+  const repo = values.repo ?? repoName();
+  const result = count(collect(values.ref, repo, readFileSync(JUDGMENTS, 'utf8')));
+  writeFileSync(OUT, render(result));
+  const left = result.escapeChecks.filter((c) => c.check === null).length;
+  const unread = result.rejected.sample.length - result.rejected.rereads.length;
+  console.log(`${OUT}: ${String(result.units.length)} units; ${String(left)} escape picks unchecked, ${String(unread)} rejected picks not read again, ${String(result.asked.comments.unjudged.length)} comments and ${String(result.asked.reversals.unjudged.length)} reversal lines not classed; ${String(result.orphans.length)} judgments name no record`);
+  return 0;
+}
+
+process.exitCode = main(process.argv.slice(2));
+
+===== scripts/merged-unit-counts/asked.ts =====
+/**
+ * What was asked and what was not (R124, the third count): the decision
+ * entries the units recorded, and the lines of the record that say an entry
+ * was reversed. Which of those the maintainer reversed at the merge gate is a
+ * reading of the line, so each candidate is classed by hand in the judgments
+ * file, and one with no class is listed and in no count.
+ */
+import { createHash } from 'node:crypto';
+
+export interface ReversalCandidate {
+  /** `<file>#<first 12 hex of the line's sha256>`, so a line that moves keeps its key. */
+  readonly key: string;
+  readonly file: string;
+  /** 1-based line in the file when it was read. */
+  readonly line: number;
+  readonly text: string;
+}
+
+const ENTRY_ID = /\bD-[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d{2}\b/;
+const REVERSAL = /\b(revers(es|ed)|supersed(es|ed)|overrul(es|ed)|overturn(s|ed)|withdr(aws|awn|ew)|replaced by)\b/i;
+// Every entry carries a line saying how it would be reversed; that is not a reversal.
+const REVERSE_LINE = /^\s*[-*]?\s*\**(reverse|to reverse|how to reverse)\b[^:]*:/i;
+
+export function reversalCandidates(file: string, text: string): ReversalCandidate[] {
+  const out: ReversalCandidate[] = [];
+  const lines = text.split(/\r?\n/);
+  lines.forEach((raw, i) => {
+    if (!ENTRY_ID.test(raw) || !REVERSAL.test(raw) || REVERSE_LINE.test(raw)) return;
+    const text = raw.trim();
+    const digest = createHash('sha256').update(text).digest('hex').slice(0, 12);
+    out.push({ key: `${file}#${digest}`, file, line: i + 1, text });
+  });
+  return out;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** The entries a unit's record holds: its `## D-<id>-NN` and `### D-<id>-NN` headings. */
+export function decisionEntries(unit: string, text: string): number {
+  return (text.match(new RegExp(`^#{2,3} D-${escapeRegExp(unit)}-\\d+\\b`, 'gm')) ?? []).length;
+}
+
+===== scripts/merged-unit-counts/collect.ts =====
+/**
+ * Reads the records from git and GitHub. Every file is read from the git
+ * objects at one commit, so the counts say which `v2` they are of; GitHub's
+ * issues, runs and comments are read as they stand when the script runs.
+ * The judgments file is the one input read from the working tree, because a
+ * person edits it.
+ */
+import { spawnSync } from 'node:child_process';
+import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
+import { closingNamed, lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
+import { parseJudgments } from './judgments.ts';
+import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
+import { readTriage, type TriageTable } from './triage-table.ts';
+
+/** The overnight lanes' comments start with this (D-R124-01, choice 2). */
+export const COMMENT_PREFIX = 'Overnight';
+/** D-TOOLING-09 (`100ba95c`): from this day a unit records its choices and goes on without asking. */
+export const CUTOFF = '2026-10-26T00:00:00Z';
+
+function run(command: string, args: readonly string[], allowFail = false): string {
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (result.error !== undefined) throw new Error(`${command} ${args[0] ?? ''}: ${result.error.message}`);
+  if (result.status !== 0) {
+    if (allowFail) return '';
+    throw new Error(`${command} ${args.join(' ')} exited ${String(result.status)}: ${result.stderr.trim()}`);
+  }
+  return result.stdout;
+}
+
+const git = (...args: string[]): string => run('git', args);
+
+export function repoName(): string {
+  return run('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+}
+
+function mergedUnits(ref: string): MergedUnit[] {
+  const listed = statusIds(git('show', `${ref}:docs/plan/STATUS.md`));
+  const reachable = new Set(git('rev-list', ref).split('\n').filter((l) => l !== ''));
+  const out: MergedUnit[] = [];
+  for (const line of git('for-each-ref', '--format=%(refname:strip=2)%00%(*objectname)%00%(objectname)', 'refs/tags/reviewed').split('\n')) {
+    if (line === '') continue;
+    const [name = '', peeled = '', object = ''] = line.split('\0');
+    const commit = peeled !== '' ? peeled : object;
+    if (!reachable.has(commit) || !listed.has(name.replace(/^reviewed\//, ''))) continue;
+    const [date = '', subject = ''] = git('log', '-1', '--format=%cI%x00%s', commit).trim().split('\0');
+    out.push({ id: name.replace(/^reviewed\//, ''), commit, mergedAt: new Date(date).toISOString(), subject });
+  }
+  return out;
+}
+
+function files(ref: string, dir: string, pattern: RegExp): Array<{ path: string; text: string }> {
+  return git('ls-tree', '--name-only', `${ref}:${dir}`)
+    .split('\n')
+    .filter((name) => pattern.test(name))
+    .sort()
+    .map((name) => ({ path: name, text: git('show', `${ref}:${dir}/${name}`) }));
+}
+
+const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title body createdAt state
+        labels(first: 20) { nodes { name } }
+        comments(last: 1) { nodes { body } }
+        timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
+          nodes { ... on ClosedEvent { closer { __typename ... on Commit { oid } ... on PullRequest { number mergeCommit { oid } } } } }
+        }
+      }
+    }
+  }
+}`;
+
+interface IssueNode {
+  number: number; title: string; body: string; createdAt: string; state: 'OPEN' | 'CLOSED';
+  labels: { nodes: Array<{ name: string }> };
+  comments: { nodes: Array<{ body: string }> };
+  timelineItems: { nodes: Array<{ closer?: { __typename: string; oid?: string; number?: number; mergeCommit?: { oid: string } | null } | null }> };
+}
+
+function issues(repo: string): IssueRecord[] {
+  const [owner = '', name = ''] = repo.split('/');
+  const text = run('gh', ['api', 'graphql', '--paginate', '-f', `query=${ISSUES}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '--jq', '.data.repository.issues.nodes[]']);
+  return text.split('\n').filter((l) => l !== '').map((l) => {
+    const node = JSON.parse(l) as IssueNode;
+    const c = node.timelineItems.nodes[0]?.closer ?? null;
+    let closer: Closer | null = null;
+    if (c?.__typename === 'Commit' && c.oid !== undefined) closer = { kind: 'commit', oid: c.oid };
+    if (c?.__typename === 'PullRequest' && c.number !== undefined) closer = { kind: 'pull', number: c.number, mergeCommit: c.mergeCommit?.oid ?? null };
+    const last = node.comments.nodes[0]?.body;
+    const named = node.state === 'CLOSED' && closer === null && last !== undefined ? closingNamed(last) : null;
+    if (named !== null) closer = { kind: 'named', by: named };
+    return { number: node.number, title: node.title, body: node.body, createdAt: node.createdAt, state: node.state, labels: node.labels.nodes.map((n) => n.name), closer };
+  });
+}
+
+function blames(ref: string, list: readonly IssueRecord[]): BlamedLine[] {
+  const out: BlamedLine[] = [];
+  for (const issue of list) {
+    // Only an issue the escape rule could count or list is worth a blame.
+    const typed = issue.labels.some((l) => (TYPE_LABELS as readonly string[]).includes(l));
+    if (typed && !issue.labels.includes('bug')) continue;
+    for (const cite of lineCites(`${issue.title}\n${issue.body}`)) {
+      const at = cite.at ?? run('git', ['rev-list', '-1', '--first-parent', `--before=${issue.createdAt}`, ref]).trim();
+      if (at === '') continue;
+      const porcelain = run('git', ['blame', '--porcelain', '-L', `${String(cite.line)},${String(cite.line)}`, at, '--', cite.path], true);
+      const sha = /^([0-9a-f]{40}) /.exec(porcelain)?.[1] ?? null;
+      out.push({ issue: issue.number, path: cite.path, line: cite.line, at, blamedTo: sha });
+    }
+  }
+  return out;
+}
+
+function runs(repo: string, commits: readonly string[]): Map<string, RunRecord[]> {
+  const out = new Map<string, RunRecord[]>();
+  for (const sha of commits) {
+    const text = run('gh', ['api', `repos/${repo}/actions/runs?head_sha=${sha}&event=push&per_page=100`, '--jq', '.workflow_runs[] | select(.head_branch == "v2") | {name, conclusion}']);
+    out.set(sha, text.split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as RunRecord));
+  }
+  return out;
+}
+
+function commits(ref: string): CommitRecord[] {
+  return git('log', '--first-parent', '--format=%H%x00%cI%x00%s%x00%b%x1e', ref)
+    .split('\x1e')
+    .map((r) => r.replace(/^\n/, ''))
+    .filter((r) => r !== '')
+    .map((r) => {
+      const [commit = '', date = '', subject = '', body = ''] = r.split('\0');
+      return { commit, date: new Date(date).toISOString(), subject, body };
+    });
+}
+
+function comments(repo: string): CommentRecord[] {
+  const jq = `.[] | select(.body | startswith("${COMMENT_PREFIX}")) | {id, issue: (.issue_url | split("/") | last | tonumber), createdAt: .created_at, firstLine: (.body | split("\\n") | .[0])}`;
+  return run('gh', ['api', '--paginate', `repos/${repo}/issues/comments?per_page=100`, '--jq', jq])
+    .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as CommentRecord);
+}
+
+export function collect(ref: string, repo: string, judgmentsText: string): Inputs {
+  const head = git('rev-parse', `${ref}^{commit}`).trim();
+  const units = mergedUnits(head);
+  const ids = new Set(units.map((u) => u.id));
+  const issueList = issues(repo);
+  const reviews = files(head, 'docs/reviews', /-triage\.md$/);
+  const decisionFiles = files(head, 'docs/decisions', /\.md$/);
+  const triage: TriageTable[] = reviews.map((f) => readTriage(f.path, f.text));
+  const decisions: DecisionFile[] = decisionFiles
+    .map((f) => ({ file: f.path, unit: f.path.replace(/\.md$/, ''), text: f.text }))
+    .filter((f) => ids.has(f.unit))
+    .map((f) => ({ file: f.file, unit: f.unit, entries: decisionEntries(f.unit, f.text) }));
+  const reversals: ReversalCandidate[] = [
+    ...decisionFiles.flatMap((f) => reversalCandidates(`docs/decisions/${f.path}`, f.text)),
+    ...reviews.flatMap((f) => reversalCandidates(`docs/reviews/${f.path}`, f.text)),
+  ];
+  return {
+    head,
+    cutoff: CUTOFF,
+    units,
+    issues: issueList,
+    blames: blames(head, issueList),
+    runs: runs(repo, units.map((u) => u.commit)),
+    commits: commits(head),
+    triage,
+    comments: comments(repo),
+    decisions,
+    reversals,
+    judgments: parseJudgments(judgmentsText),
+  };
+}
+
+===== scripts/merged-unit-counts/count.ts =====
+/**
+ * The three counts of R124, as a function of the records. Nothing here reads
+ * git, GitHub or the disk, so a rerun on the same records gives the same
+ * result, and a rerun on a later `v2` changes only what the later records add.
+ */
+import { escapesOf, revertsOf, runClass, type Escape, type RunClass } from './escapes.ts';
+import type { CommentClass, EscapeCheck, Reread, ReversalClass } from './judgments.ts';
+import type { Inputs } from './records.ts';
+import { picked, RATES, SALT } from './sample.ts';
+
+export interface UnitRow {
+  readonly id: string;
+  readonly commit: string;
+  readonly mergedAt: string;
+  readonly escapes: readonly Escape[];
+  readonly notClassed: readonly number[];
+  readonly run: RunClass;
+  readonly reverts: readonly string[];
+}
+
+export interface RejectedFinding {
+  readonly key: string;
+  readonly file: string;
+  readonly unit: string | null;
+  readonly line: number;
+  readonly finding: string;
+  readonly whole: boolean;
+}
+
+export interface CommentRow {
+  readonly id: number;
+  readonly issue: number;
+  readonly createdAt: string;
+  readonly firstLine: string;
+  readonly judged: CommentClass | null;
+}
+
+export interface Result {
+  readonly head: string;
+  readonly cutoff: string;
+  readonly units: readonly UnitRow[];
+  /** Escape attributions in the person's sample, keyed `<unit>#<issue>`. */
+  readonly escapeSample: readonly string[];
+  readonly escapeChecks: ReadonlyArray<{ readonly key: string; readonly check: EscapeCheck | null }>;
+  readonly rejected: {
+    readonly files: number;
+    readonly unread: ReadonlyArray<{ readonly file: string; readonly line: number; readonly reason: string }>;
+    readonly rows: number;
+    readonly findings: readonly RejectedFinding[];
+    readonly sample: readonly string[];
+    readonly rereads: ReadonlyArray<{ readonly key: string } & Reread>;
+    /** Read again, but not in the sample, so in no figure. */
+    readonly offSample: readonly string[];
+  };
+  readonly asked: {
+    readonly comments: {
+      readonly rows: readonly CommentRow[];
+      readonly judged: number;
+      readonly unjudged: readonly number[];
+      readonly questions: number;
+      readonly asRecommended: number;
+      readonly otherwise: number;
+      readonly noAnswer: number;
+    };
+    readonly decisions: {
+      readonly units: number;
+      readonly entries: number;
+      /** Entries in the records of units merged after the cutoff. */
+      readonly entriesAfterCutoff: number;
+    };
+    readonly reversals: {
+      readonly candidates: ReadonlyArray<{ readonly key: string; readonly file: string; readonly line: number; readonly text: string; readonly judged: ReversalClass | null }>;
+      readonly unjudged: readonly string[];
+      readonly atGate: number;
+      /** Of those, the ones in the record of a unit merged after the cutoff: a decision made without asking, reversed at the gate. */
+      readonly atGateAfterCutoff: number;
+      readonly elsewhere: number;
+      readonly bySession: number;
+      readonly notReversals: number;
+    };
+  };
+  /** A judgment whose key names no record the script read. */
+  readonly orphans: readonly string[];
+}
+
+const ms = (iso: string): number => Date.parse(iso);
+
+/** The unit whose record a candidate line is in: `docs/decisions/<id>.md` or `docs/reviews/<date>-<id>-...-triage.md`. */
+export function candidateUnit(file: string): string | null {
+  return /^docs\/decisions\/([A-Z][0-9]+[a-z]?)\.md$/.exec(file)?.[1]
+    ?? /^docs\/reviews\/\d{4}-\d{2}-\d{2}-([A-Z][0-9]+[a-z]?)-.*-triage\.md$/.exec(file)?.[1]
+    ?? null;
+}
+
+export function count(inputs: Inputs): Result {
+  const units = [...inputs.units].sort((a, b) => ms(a.mergedAt) - ms(b.mergedAt) || a.id.localeCompare(b.id));
+  const escapes = escapesOf(units, inputs.issues, inputs.blames);
+  const rows: UnitRow[] = units.map((unit) => {
+    const found = escapes.get(unit.id) ?? { escapes: [], notClassed: [] };
+    return {
+      id: unit.id,
+      commit: unit.commit,
+      mergedAt: unit.mergedAt,
+      escapes: found.escapes,
+      notClassed: found.notClassed,
+      run: runClass(inputs.runs.get(unit.commit) ?? []),
+      reverts: revertsOf(unit, inputs.commits),
+    };
+  });
+  const escapeKeys = rows.flatMap((row) => row.escapes.map((e) => `${row.id}#${String(e.issue)}`));
+  const escapeSample = escapeKeys.filter((key) => picked(SALT, `escape:${key}`, RATES.escapes));
+
+  const unread: Array<{ file: string; line: number; reason: string }> = [];
+  const findings: RejectedFinding[] = [];
+  let rowCount = 0;
+  const seen = new Set<string>();
+  for (const table of [...inputs.triage].sort((a, b) => a.file.localeCompare(b.file))) {
+    for (const u of table.unread) unread.push({ file: table.file, ...u });
+    rowCount += table.rows.length;
+    for (const row of table.rows) {
+      if (row.outcome === 'other') continue;
+      const key = `${table.file}#${row.finding}`;
+      if (seen.has(key)) {
+        unread.push({ file: table.file, line: row.line, reason: `finding ${row.finding} is a second row of the same name` });
+        continue;
+      }
+      seen.add(key);
+      findings.push({ key, file: table.file, unit: table.unit, line: row.line, finding: row.finding, whole: row.outcome === 'rejected' });
+    }
+  }
+  const sample = findings.map((f) => f.key).filter((key) => picked(SALT, `rejected:${key}`, RATES.rejected));
+  const inSample = new Set(sample);
+  const rereads = Object.entries(inputs.judgments.rereads)
+    .filter(([key]) => inSample.has(key))
+    .map(([key, r]) => ({ key, ...r }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const offSample = Object.keys(inputs.judgments.rereads).filter((key) => seen.has(key) && !inSample.has(key)).sort();
+
+  const commentRows: CommentRow[] = [...inputs.comments]
+    .sort((a, b) => ms(a.createdAt) - ms(b.createdAt) || a.id - b.id)
+    .map((c) => ({ ...c, judged: inputs.judgments.comments[String(c.id)] ?? null }));
+  const judgedComments = commentRows.filter((c) => c.judged !== null);
+  const questions = judgedComments.filter((c) => c.judged?.kind === 'question');
+
+  const mergedAfter = new Set(units.filter((u) => ms(u.mergedAt) > ms(inputs.cutoff)).map((u) => u.id));
+  const reversalRows = inputs.reversals.map((c) => ({ ...c, judged: inputs.judgments.reversals[c.key] ?? null }));
+  const by = (cls: ReversalClass['by']): number => reversalRows.filter((r) => r.judged?.by === cls).length;
+  const atGateAfterCutoff = reversalRows.filter((r) => r.judged?.by === 'maintainer-at-gate' && mergedAfter.has(candidateUnit(r.file) ?? '')).length;
+
+  const known = {
+    rereads: seen,
+    comments: new Set(inputs.comments.map((c) => String(c.id))),
+    reversals: new Set(inputs.reversals.map((c) => c.key)),
+    escapeChecks: new Set(escapeSample),
+  };
+  const orphans = (Object.keys(known) as Array<keyof typeof known>).flatMap((name) =>
+    Object.keys(inputs.judgments[name]).filter((key) => !known[name].has(key)).sort().map((key) => `${name}: ${key}`));
+
+  return {
+    head: inputs.head,
+    cutoff: inputs.cutoff,
+    units: rows,
+    escapeSample,
+    escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
+    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, rereads, offSample },
+    asked: {
+      comments: {
+        rows: commentRows,
+        judged: judgedComments.length,
+        unjudged: commentRows.filter((c) => c.judged === null).map((c) => c.id),
+        questions: questions.length,
+        asRecommended: questions.filter((c) => c.judged?.outcome === 'as-recommended').length,
+        otherwise: questions.filter((c) => c.judged?.outcome === 'otherwise').length,
+        noAnswer: questions.filter((c) => c.judged?.outcome === 'no-answer-recorded').length,
+      },
+      decisions: {
+        units: inputs.decisions.length,
+        entries: inputs.decisions.reduce((n, d) => n + d.entries, 0),
+        entriesAfterCutoff: inputs.decisions.filter((d) => mergedAfter.has(d.unit)).reduce((n, d) => n + d.entries, 0),
+      },
+      reversals: {
+        candidates: reversalRows,
+        unjudged: reversalRows.filter((r) => r.judged === null).map((r) => r.key),
+        atGate: by('maintainer-at-gate'),
+        atGateAfterCutoff,
+        elsewhere: by('maintainer-elsewhere'),
+        bySession: by('session'),
+        notReversals: by('not-a-reversal'),
+      },
+    },
+    orphans,
+  };
+}
+
+===== scripts/merged-unit-counts/escapes.ts =====
+/**
+ * What a merged unit let through (R124, the first count). An escape is an
+ * issue labelled `bug`, opened after the unit's squash commit, that names the
+ * unit or cites a line `git blame` gives to that commit (D-R124-01, choice 1).
+ * An issue with no type label cannot be classed by the rule, so it is listed
+ * and in no count.
+ */
+import type { BlamedLine, Closer, CommitRecord, IssueRecord, MergedUnit, RunRecord } from './records.ts';
+
+/** The type labels of "Issues: what stays open", rule 1. */
+export const TYPE_LABELS = ['bug', 'enhancement', 'documentation', 'question'] as const;
+
+export interface Escape {
+  readonly issue: number;
+  /** `names` when the issue names the unit, `line` when only a cited line ties them. */
+  readonly by: 'names' | 'line';
+  readonly open: boolean;
+  readonly closer: Closer | null;
+}
+
+export interface UnitEscapes {
+  readonly escapes: readonly Escape[];
+  /** Issues opened after the merge that name the unit and carry no type label. */
+  readonly notClassed: readonly number[];
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** True when `text` names `id` and not a longer id that starts with it (R5 and not R5a or R50). */
+export function namesUnit(text: string, id: string): boolean {
+  return new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(id)}(?![A-Za-z0-9])`).test(text);
+}
+
+export interface LineCite {
+  readonly path: string;
+  readonly line: number;
+  /** The commit a link names; null for a bare `path:line`, which is read at the `v2` of the issue's opening. */
+  readonly at: string | null;
+}
+
+const LINK = /\/blob\/([0-9a-f]{40})\/([A-Za-z0-9_./-]+)#L(\d+)/g;
+// A path with at least one directory, so a bare file name (which could be anywhere) is not read as one.
+const BARE = /(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+):(\d+)/g;
+
+export function lineCites(text: string): LineCite[] {
+  const out: LineCite[] = [];
+  const withoutLinks = text.replace(LINK, (_match, at: string, path: string, line: string) => {
+    out.push({ path, line: Number(line), at });
+    return ' ';
+  });
+  for (const match of withoutLinks.matchAll(BARE)) {
+    const path = match[1];
+    const line = match[2];
+    if (path === undefined || line === undefined || path.includes('://')) continue;
+    out.push({ path, line: Number(line), at: null });
+  }
+  // Links were read first; keep the order they appear in by path within each kind.
+  return [...out.filter((c) => c.at === null), ...out.filter((c) => c.at !== null)];
+}
+
+const ms = (iso: string): number => Date.parse(iso);
+
+/**
+ * What a closing comment names as the fix: the unit it says delivered it
+ * (`Delivered by R44a`, `Fixed in R18`, `reviewed/R89`), else the first pull
+ * request it names. Null when it names neither.
+ */
+export function closingNamed(comment: string): string | null {
+  const unit = /\b(?:delivered by|fixed in|fixed by|closed by)\s+(?:unit\s+)?([A-Z][0-9]+[a-z]?)\b/i.exec(comment)?.[1]
+    ?? /\breviewed\/([A-Z][0-9]+[a-z]?)\b/.exec(comment)?.[1];
+  if (unit !== undefined) return unit;
+  const pull = /(?<![A-Za-z0-9&])#(\d+)\b/.exec(comment)?.[1];
+  return pull === undefined ? null : `#${pull}`;
+}
+
+/** The unit ids `docs/plan/STATUS.md` lists, so a tag that names no unit (`reviewed/TOOLING`) is not read as one. */
+export function statusIds(text: string): Set<string> {
+  return new Set([...text.matchAll(/^\| ([A-Z][0-9]+[a-z]?) \|/gm)].map((m) => m[1] ?? ''));
+}
+
+export function escapesOf(units: readonly MergedUnit[], issues: readonly IssueRecord[], blames: readonly BlamedLine[]): Map<string, UnitEscapes> {
+  const out = new Map<string, UnitEscapes>();
+  for (const unit of units) {
+    const escapes: Escape[] = [];
+    const notClassed: number[] = [];
+    for (const issue of issues) {
+      if (ms(issue.createdAt) <= ms(unit.mergedAt)) continue;
+      const named = namesUnit(`${issue.title}\n${issue.body}`, unit.id);
+      const byLine = blames.some((b) => b.issue === issue.number && b.blamedTo === unit.commit);
+      if (!named && !byLine) continue;
+      const typed = issue.labels.some((l) => (TYPE_LABELS as readonly string[]).includes(l));
+      if (!typed) {
+        notClassed.push(issue.number);
+        continue;
+      }
+      if (!issue.labels.includes('bug')) continue;
+      escapes.push({ issue: issue.number, by: named ? 'names' : 'line', open: issue.state === 'OPEN', closer: issue.closer });
+    }
+    escapes.sort((a, b) => a.issue - b.issue);
+    notClassed.sort((a, b) => a - b);
+    out.set(unit.id, { escapes, notClassed });
+  }
+  return out;
+}
+
+export type RunClass = 'failed' | 'unfinished' | 'passed' | 'none';
+
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const PASSED = new Set(['success', 'skipped', 'neutral']);
+
+/** A failed run wins; a run that did not finish is not a pass; no run at all is its own class. */
+export function runClass(runs: readonly RunRecord[]): RunClass {
+  if (runs.length === 0) return 'none';
+  if (runs.some((r) => r.conclusion !== null && FAILED.has(r.conclusion))) return 'failed';
+  if (runs.every((r) => r.conclusion !== null && PASSED.has(r.conclusion))) return 'passed';
+  return 'unfinished';
+}
+
+/** The later `v2` commits that revert the unit: by `git revert`'s own line, or by quoting its subject. */
+export function revertsOf(unit: MergedUnit, commits: readonly CommitRecord[]): string[] {
+  return commits
+    .filter((c) => ms(c.date) > ms(unit.mergedAt))
+    .filter((c) => c.body.includes(`This reverts commit ${unit.commit}`) || c.subject.startsWith(`Revert "${unit.subject}"`))
+    .map((c) => c.commit);
+}
+
+===== scripts/merged-unit-counts/judgments.ts =====
+/**
+ * The judgments a script cannot make, kept in `docs/counts/judgments.json`:
+ * a rejected finding read again, an overnight comment classed, a reversal
+ * candidate classed, and a person's check of an escape. Every value is one of
+ * a fixed set, and a file that holds anything else is refused whole.
+ */
+
+export type Holds = 'holds' | 'holds-in-part' | 'does-not-hold';
+
+export interface Reread {
+  readonly holds: Holds;
+  /** Who read it, e.g. "fresh Claude session, sonnet". */
+  readonly reader: string;
+  /** The commit it was read against. */
+  readonly commit: string;
+  readonly reason: string;
+}
+
+export interface CommentClass {
+  /** `question`: the comment stops on a question with a recommendation; `status`: it asks nothing. */
+  readonly kind: 'question' | 'status';
+  /** For a question: what the record shows the maintainer chose. */
+  readonly outcome?: 'as-recommended' | 'otherwise' | 'no-answer-recorded';
+  /** Where the answer is, as `path:line`, a pull request or a comment. */
+  readonly evidence: string;
+}
+
+export interface ReversalClass {
+  readonly by: 'maintainer-at-gate' | 'maintainer-elsewhere' | 'session' | 'not-a-reversal';
+  readonly evidence: string;
+}
+
+export interface EscapeCheck {
+  readonly verdict: 'caused' | 'not-caused';
+  readonly by: string;
+  readonly note: string;
+}
+
+export interface Judgments {
+  /** Keyed `<triage file>#<finding>`. */
+  readonly rereads: Readonly<Record<string, Reread>>;
+  /** Keyed by the comment's id. */
+  readonly comments: Readonly<Record<string, CommentClass>>;
+  /** Keyed by the candidate's key. */
+  readonly reversals: Readonly<Record<string, ReversalClass>>;
+  /** Keyed `<unit>#<issue>`. */
+  readonly escapeChecks: Readonly<Record<string, EscapeCheck>>;
+}
+
+export function emptyJudgments(): Judgments {
+  return { rereads: {}, comments: {}, reversals: {}, escapeChecks: {} };
+}
+
+type Obj = Record<string, unknown>;
+
+function isObj(value: unknown): value is Obj {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function section(root: Obj, name: string): Obj {
+  const value = root[name];
+  if (!isObj(value)) throw new Error(`judgments: ${name} is not an object`);
+  return value;
+}
+
+function str(value: Obj, path: string, field: string): string {
+  const v = value[field];
+  if (typeof v !== 'string' || v === '') throw new Error(`judgments: ${path}.${field} is not a non-empty string`);
+  return v;
+}
+
+function oneOf<T extends string>(value: Obj, path: string, field: string, allowed: readonly T[]): T {
+  const v = value[field];
+  if (typeof v !== 'string' || !(allowed as readonly string[]).includes(v)) {
+    throw new Error(`judgments: ${path}.${field} is not one of ${allowed.join(', ')}`);
+  }
+  return v as T;
+}
+
+function each<T>(root: Obj, name: string, read: (value: Obj, path: string) => T): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(section(root, name))) {
+    const path = `${name}.${key}`;
+    if (!isObj(value)) throw new Error(`judgments: ${path} is not an object`);
+    out[key] = read(value, path);
+  }
+  return out;
+}
+
+export function parseJudgments(text: string): Judgments {
+  const root: unknown = JSON.parse(text);
+  if (!isObj(root)) throw new Error('judgments: the file is not an object');
+  return {
+    rereads: each(root, 'rereads', (v, p) => ({
+      holds: oneOf(v, p, 'holds', ['holds', 'holds-in-part', 'does-not-hold'] as const),
+      reader: str(v, p, 'reader'),
+      commit: str(v, p, 'commit'),
+      reason: str(v, p, 'reason'),
+    })),
+    comments: each(root, 'comments', (v, p) => {
+      const kind = oneOf(v, p, 'kind', ['question', 'status'] as const);
+      const evidence = str(v, p, 'evidence');
+      if (kind === 'status') return { kind, evidence };
+      return { kind, outcome: oneOf(v, p, 'outcome', ['as-recommended', 'otherwise', 'no-answer-recorded'] as const), evidence };
+    }),
+    reversals: each(root, 'reversals', (v, p) => ({
+      by: oneOf(v, p, 'by', ['maintainer-at-gate', 'maintainer-elsewhere', 'session', 'not-a-reversal'] as const),
+      evidence: str(v, p, 'evidence'),
+    })),
+    escapeChecks: each(root, 'escapeChecks', (v, p) => ({
+      verdict: oneOf(v, p, 'verdict', ['caused', 'not-caused'] as const),
+      by: str(v, p, 'by'),
+      note: str(v, p, 'note'),
+    })),
+  };
+}
+
+===== scripts/merged-unit-counts/records.ts =====
+/**
+ * The records the three counts of R124 are made from. `collect.ts` reads them
+ * from git and GitHub; everything else is a function of them, so a test can
+ * hand in its own.
+ */
+import type { Judgments } from './judgments.ts';
+import type { TriageTable } from './triage-table.ts';
+import type { ReversalCandidate } from './asked.ts';
+
+/** A merged unit: its `reviewed/<id>` tag and the squash commit it points at. */
+export interface MergedUnit {
+  readonly id: string;
+  readonly commit: string;
+  /** The squash commit's committer date, ISO 8601. */
+  readonly mergedAt: string;
+  readonly subject: string;
+}
+
+/** What closed an issue, from its last closed event. */
+export type Closer =
+  | { readonly kind: 'commit'; readonly oid: string }
+  | { readonly kind: 'pull'; readonly number: number; readonly mergeCommit: string | null }
+  /** Closed by hand with a comment that names the unit or the pull request that delivered the fix. */
+  | { readonly kind: 'named'; readonly by: string };
+
+export interface IssueRecord {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly state: 'OPEN' | 'CLOSED';
+  readonly labels: readonly string[];
+  /** Null for an open issue, and for one closed with no commit or pull request named. */
+  readonly closer: Closer | null;
+}
+
+/** A `path:line` an issue cites, and the commit `git blame` gives that line to. */
+export interface BlamedLine {
+  readonly issue: number;
+  readonly path: string;
+  readonly line: number;
+  /** The commit the line was read at. */
+  readonly at: string;
+  /** Null when the path or the line is not in the tree at `at`. */
+  readonly blamedTo: string | null;
+}
+
+export interface RunRecord {
+  readonly name: string;
+  /** GitHub's conclusion; null while the run has not finished. */
+  readonly conclusion: string | null;
+}
+
+/** A first-parent commit of `v2`, read for reverts. */
+export interface CommitRecord {
+  readonly commit: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly date: string;
+}
+
+/** A comment whose body starts with the overnight prefix. */
+export interface CommentRecord {
+  readonly id: number;
+  /** The issue or pull request it is on. */
+  readonly issue: number;
+  readonly createdAt: string;
+  readonly firstLine: string;
+}
+
+/** The decision headings in one unit's record. */
+export interface DecisionFile {
+  readonly file: string;
+  readonly unit: string;
+  readonly entries: number;
+}
+
+export interface Inputs {
+  /** The `v2` commit the records were read at. */
+  readonly head: string;
+  /** From this date a unit decided without asking (D-TOOLING-09). */
+  readonly cutoff: string;
+  readonly units: readonly MergedUnit[];
+  readonly issues: readonly IssueRecord[];
+  readonly blames: readonly BlamedLine[];
+  /** Runs of the push to `v2`, by the commit they ran on. */
+  readonly runs: ReadonlyMap<string, readonly RunRecord[]>;
+  readonly commits: readonly CommitRecord[];
+  readonly triage: readonly TriageTable[];
+  readonly comments: readonly CommentRecord[];
+  readonly decisions: readonly DecisionFile[];
+  readonly reversals: readonly ReversalCandidate[];
+  readonly judgments: Judgments;
+}
+
+===== scripts/merged-unit-counts/render.ts =====
+/**
+ * Writes the result as `docs/counts/merged-units.md`. The same result gives
+ * the same bytes. The method and the limits are in `docs/counts/README.md`;
+ * this file holds the counts, the samples and every record left out.
+ */
+import type { Closer } from './records.ts';
+import type { Result } from './count.ts';
+import { RATES } from './sample.ts';
+
+/** The 95% Wilson interval of k in n, as two percentages; null when n is 0. */
+export function wilson(k: number, n: number): [number, number] | null {
+  if (n === 0) return null;
+  const z = 1.96;
+  const p = k / n;
+  const denom = 1 + (z * z) / n;
+  const centre = (p + (z * z) / (2 * n)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denom;
+  return [Math.max(0, centre - half) * 100, Math.min(1, centre + half) * 100];
+}
+
+function rate(k: number, n: number): string {
+  const bound = wilson(k, n);
+  if (bound === null) return `${String(k)} of ${String(n)}`;
+  return `${String(k)} of ${String(n)} (95% interval ${bound[0].toFixed(0)}% to ${bound[1].toFixed(0)}%)`;
+}
+
+const short = (sha: string): string => sha.slice(0, 8);
+const day = (iso: string): string => iso.slice(0, 10);
+const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
+function closer(open: boolean, c: Closer | null): string {
+  if (open) return 'open';
+  if (c === null) return 'closed, naming no fix';
+  if (c.kind === 'commit') return `commit ${short(c.oid)}`;
+  if (c.kind === 'named') return `closed by hand, naming ${c.by}`;
+  return c.mergeCommit === null ? `pull request #${String(c.number)}, not merged` : `pull request #${String(c.number)} (${short(c.mergeCommit)})`;
+}
+
+export function render(result: Result): string {
+  const out: string[] = [];
+  const push = (...lines: string[]): void => { out.push(...lines); };
+  const units = result.units;
+  const withEscape = units.filter((u) => u.escapes.length > 0);
+  const escapes = units.flatMap((u) => u.escapes.map((e) => ({ unit: u.id, ...e })));
+  const notClassed = units.flatMap((u) => u.notClassed.map((n) => ({ unit: u.id, issue: n })));
+  const runs = (cls: string): number => units.filter((u) => u.run === cls).length;
+  const reverted = units.filter((u) => u.reverts.length > 0);
+  const checked = result.escapeChecks.filter((c) => c.check !== null);
+  const caused = checked.filter((c) => c.check?.verdict === 'caused').length;
+  const rj = result.rejected;
+  const whole = rj.findings.filter((f) => f.whole).length;
+  const holding = rj.rereads.filter((r) => r.holds !== 'does-not-hold').length;
+  const c = result.asked.comments;
+  const d = result.asked.decisions;
+  const rv = result.asked.reversals;
+
+  push(
+    '# What merged units let through, what triage rejected, and what was asked',
+    '',
+    '<!-- Generated by `node scripts/merged-unit-counts.ts write`. Do not edit by hand; judgments go in judgments.json. -->',
+    '',
+    `Read at commit ${short(result.head)}. How each count is made, and what it cannot show: [README.md](README.md).`,
+    '',
+    '## The counts',
+    '',
+    '| Count | Figure |',
+    '|---|---|',
+    `| Merged units read | ${String(units.length)} |`,
+    `| Units with an escape | ${rate(withEscape.length, units.length)} |`,
+    `| Escapes | ${String(escapes.length)} (${String(escapes.filter((e) => e.by === 'line').length)} tied by a cited line alone) |`,
+    `| Issues naming a unit with no type label, in no count | ${String(notClassed.length)} |`,
+    `| Escapes in the person's sample (one in ${String(1 / RATES.escapes)}) | ${String(result.escapeSample.length)}; checked ${String(checked.length)}; caused by the unit named ${String(caused)} |`,
+    `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
+    `| Units reverted | ${String(reverted.length)} |`,
+    `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
+    `| Findings rejected | ${String(rj.findings.length)} (${String(whole)} whole, ${String(rj.findings.length - whole)} in part) |`,
+    `| Rejected findings in the sample (one in ${String(1 / RATES.rejected)}) | ${String(rj.sample.length)}; read again ${String(rj.rereads.length)} |`,
+    `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)}: holds ${String(rj.rereads.filter((r) => r.holds === 'holds').length)}, holds in part ${String(rj.rereads.filter((r) => r.holds === 'holds-in-part').length)} |`,
+    `| Comments starting \`Overnight\` | ${String(c.rows.length)}; classed ${String(c.judged)}; not classed ${String(c.unjudged.length)} |`,
+    `| Stops that asked, with a recommendation | ${String(c.questions)}: answered as recommended ${String(c.asRecommended)}, otherwise ${String(c.otherwise)}, no answer in the record ${String(c.noAnswer)} |`,
+    `| Decision entries | ${String(d.entries)} in ${String(d.units)} records; ${String(d.entriesAfterCutoff)} in units merged after ${day(result.cutoff)}, when units began deciding without asking |`,
+    `| Lines naming an entry as reversed or superseded | ${String(rv.candidates.length)}; classed ${String(rv.candidates.length - rv.unjudged.length)}: the maintainer at the merge gate ${String(rv.atGate)} (${String(rv.atGateAfterCutoff)} in units merged after ${day(result.cutoff)}), the maintainer elsewhere ${String(rv.elsewhere)}, a session ${String(rv.bySession)}, not a reversal ${String(rv.notReversals)} |`,
+    '',
+  );
+
+  push('## What escaped, by unit', '', '| Unit | Merged | Commit | Escapes | Not classed | Run of `v2` | Reverted by |', '|---|---|---|---|---|---|---|');
+  for (const u of units) {
+    const esc = u.escapes.map((e) => `#${String(e.issue)}${e.by === 'line' ? ' (line)' : ''}`).join(', ') || '—';
+    const nc = u.notClassed.map((n) => `#${String(n)}`).join(', ') || '—';
+    const rev = u.reverts.map(short).join(', ') || '—';
+    push(`| ${u.id} | ${day(u.mergedAt)} | ${short(u.commit)} | ${esc} | ${nc} | ${u.run} | ${rev} |`);
+  }
+  push('', '### Each escape, and what closed it', '', '| Unit | Issue | Tied by | Closed by |', '|---|---|---|---|');
+  for (const e of escapes) push(`| ${e.unit} | #${String(e.issue)} | ${e.by === 'names' ? 'names the unit' : 'a cited line'} | ${closer(e.open, e.closer)} |`);
+  if (escapes.length === 0) push('| — | — | — | — |');
+
+  push('', "### The person's sample", '', 'Which unit caused a defect is a judgment. A person checks each pick below and records it under `escapeChecks` in `judgments.json`.', '', '| Pick | Verdict | By | Note |', '|---|---|---|---|');
+  for (const e of result.escapeChecks) push(`| ${e.key} | ${e.check?.verdict ?? 'not checked'} | ${e.check === null ? '—' : cell(e.check.by)} | ${e.check === null ? '—' : cell(e.check.note)} |`);
+  if (result.escapeChecks.length === 0) push('| — | — | — | — |');
+
+  push('', '## What triage rejected', '', '### The sample, read again', '', '| Finding | Read again | Reader | Against | Reason |', '|---|---|---|---|---|');
+  const reread = new Map(rj.rereads.map((r) => [r.key, r]));
+  for (const key of rj.sample) {
+    const r = reread.get(key);
+    push(r === undefined ? `| ${cell(key)} | not yet | — | — | — |` : `| ${cell(key)} | ${r.holds} | ${cell(r.reader)} | ${short(r.commit)} | ${cell(r.reason)} |`);
+  }
+  if (rj.sample.length === 0) push('| — | — | — | — | — |');
+  if (rj.offSample.length > 0) push('', `Read again but not in the sample, so in no figure: ${rj.offSample.map(cell).join(', ')}.`);
+  push('', '### Rows and records not read', '', '| Record | Line | Why |', '|---|---|---|');
+  for (const u of rj.unread) push(`| ${u.file} | ${String(u.line === 0 ? '—' : u.line)} | ${cell(u.reason)} |`);
+  if (rj.unread.length === 0) push('| — | — | — |');
+
+  push('', '## What was asked', '', '### Comments starting `Overnight`', '', '| Comment | On | Date | First line | Class | Answer | Evidence |', '|---|---|---|---|---|---|---|');
+  for (const row of c.rows) {
+    const j = row.judged;
+    push(`| ${String(row.id)} | #${String(row.issue)} | ${day(row.createdAt)} | ${cell(row.firstLine.slice(0, 100))} | ${j?.kind ?? 'not classed'} | ${j?.outcome ?? '—'} | ${j === null ? '—' : cell(j.evidence)} |`);
+  }
+  if (c.rows.length === 0) push('| — | — | — | — | — | — | — |');
+  push('', '### Lines naming an entry as reversed or superseded', '', '| Line | Text | Class | Evidence |', '|---|---|---|---|');
+  for (const r of rv.candidates) push(`| ${r.file}:${String(r.line)} | ${cell(r.text.slice(0, 140))} | ${r.judged?.by ?? 'not classed'} | ${r.judged === null ? '—' : cell(r.judged.evidence)} |`);
+  if (rv.candidates.length === 0) push('| — | — | — | — |');
+
+  push('', '## Judgments that name no record', '');
+  push(result.orphans.length === 0 ? 'None.' : result.orphans.map((o) => `- ${cell(o)}`).join('\n'));
+  push('');
+  return out.join('\n');
+}
+
+===== scripts/merged-unit-counts/sample.ts =====
+/**
+ * A pick that never moves: a record is in the sample when the first 32 bits
+ * of `sha256(salt:key)` fall under `rate`. A record added later is drawn on
+ * its own key, so it never changes whether an earlier one was picked, and a
+ * rerun on a later `v2` adds picks at the same rate (D-R124-01, choice 3).
+ */
+import { createHash } from 'node:crypto';
+
+/** Fixed, so a rerun draws the same picks. Changing it redraws every sample. */
+export const SALT = 'merged-unit-counts/1';
+
+export const RATES = {
+  /** Escape attributions a person checks. */
+  escapes: 1 / 4,
+  /** Rejected findings read again. */
+  rejected: 1 / 8,
+} as const;
+
+export function picked(salt: string, key: string, rate: number): boolean {
+  const word = createHash('sha256').update(`${salt}:${key}`).digest().readUInt32BE(0);
+  return word < rate * 2 ** 32;
+}
+
+===== scripts/merged-unit-counts/test/counts.test.ts =====
+/**
+ * R124: the three counts are made from records, and a record the rules cannot
+ * class is listed and in no figure.
+ */
+import { expect, test } from 'vitest';
+import { picked } from '../sample.ts';
+import { readTriage, outcomeClass } from '../triage-table.ts';
+import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds, closingNamed } from '../escapes.ts';
+import { reversalCandidates, decisionEntries } from '../asked.ts';
+import { count } from '../count.ts';
+import { render } from '../render.ts';
+import type { Inputs } from '../records.ts';
+import { emptyJudgments, parseJudgments } from '../judgments.ts';
+
+test('a pick never moves when records are added, and the rate holds', () => {
+  const keys = Array.from({ length: 4000 }, (_, i) => `k${String(i)}`);
+  const first = keys.slice(0, 2000).filter((k) => picked('salt', k, 0.25));
+  const later = keys.filter((k) => picked('salt', k, 0.25));
+  expect(later.slice(0, first.length)).toEqual(first);
+  expect(later.length / keys.length).toBeGreaterThan(0.22);
+  expect(later.length / keys.length).toBeLessThan(0.28);
+  expect(picked('salt', 'k1', 0)).toBe(false);
+  expect(picked('salt', 'k1', 1)).toBe(true);
+});
+
+const TRIAGE = [
+  '# Triage',
+  '',
+  '| Findings | 8 | 9 |',
+  '|---|---|---|',
+  '',
+  '| Finding | Restated | Raised by | Verdict | Outcome |',
+  '|---|---|---|---|---|',
+  '| codex-1 | a `x | y` pipe in code | codex | does not hold | rejected |',
+  '| codex-2 | b | codex | holds | fixed (abc1234) |',
+  '| gemini-1 | c | gemini | holds in part | second half fixed, 9e4692e4; first half rejected |',
+  '| gemini-2 | d | gemini | does not hold | Reject: no defect |',
+  '| gemini-3 | broken row | gemini |',
+  '',
+  '## Findings',
+].join('\n');
+
+test('a triage table is found by its Verdict and Outcome columns, and a row it cannot read is listed', () => {
+  const table = readTriage('2026-12-29-R74-carried-spec-triage.md', TRIAGE);
+  expect(table.unit).toBe('R74');
+  expect(table.rows.map((r) => [r.finding, r.outcome])).toEqual([
+    ['codex-1', 'rejected'],
+    ['codex-2', 'other'],
+    ['gemini-1', 'rejected-in-part'],
+    ['gemini-2', 'rejected'],
+  ]);
+  expect(table.rows[0]?.line).toBe(8);
+  expect(table.unread).toEqual([{ line: 12, reason: 'the row has 3 cells, the header 5' }]);
+  expect(readTriage('2026-09-01-P1-x-triage.md', '# no table\n').unread).toEqual([{ line: 0, reason: 'no table with a Verdict and an Outcome column' }]);
+  expect(readTriage('notes.md', TRIAGE).unit).toBeNull();
+  expect(outcomeClass('**Rejected**')).toBe('rejected');
+  expect(outcomeClass('the harmful part fixed by `3bcd446`; gating reject')).toBe('rejected-in-part');
+  expect(outcomeClass('issue #551 (amendment)')).toBe('other');
+});
+
+test('a unit is named by its id and not by a longer one', () => {
+  expect(namesUnit('found in R5 review', 'R5')).toBe(true);
+  expect(namesUnit('found in R5a review', 'R5')).toBe(false);
+  expect(namesUnit('found in R50', 'R5')).toBe(false);
+  expect(namesUnit("R5's spec", 'R5')).toBe(true);
+  expect(namesUnit('XR5', 'R5')).toBe(false);
+});
+
+test('an issue cites lines by path and by a GitHub link', () => {
+  expect(lineCites('see `packages/core/src/a.ts:12` and scripts/b.ts:3-9, not a.ts:4, and https://github.com/octo/probe/blob/0123456789abcdef0123456789abcdef01234567/packages/x/y.ts#L40')).toEqual([
+    { path: 'packages/core/src/a.ts', line: 12, at: null },
+    { path: 'scripts/b.ts', line: 3, at: null },
+    { path: 'packages/x/y.ts', line: 40, at: '0123456789abcdef0123456789abcdef01234567' },
+  ]);
+});
+
+test('run classes: a failed run wins, an unfinished one is not a pass, and none is none', () => {
+  expect(runClass([{ name: 'CI', conclusion: 'success' }, { name: 'Guard', conclusion: 'failure' }])).toBe('failed');
+  expect(runClass([{ name: 'CI', conclusion: 'cancelled' }, { name: 'Guard', conclusion: 'success' }])).toBe('unfinished');
+  expect(runClass([{ name: 'CI', conclusion: null }])).toBe('unfinished');
+  expect(runClass([{ name: 'CI', conclusion: 'success' }, { name: 'Skip', conclusion: 'skipped' }])).toBe('passed');
+  expect(runClass([])).toBe('none');
+  expect(runClass([{ name: 'CI', conclusion: 'timed_out' }])).toBe('failed');
+});
+
+const A = { id: 'R1', commit: 'a'.repeat(40), mergedAt: '2026-10-01T00:00:00Z', subject: 'R1: one (#1)' };
+const B = { id: 'R2', commit: 'b'.repeat(40), mergedAt: '2026-11-01T00:00:00Z', subject: 'R2: two (#2)' };
+const C = { id: 'R3', commit: 'c'.repeat(40), mergedAt: '2026-12-01T00:00:00Z', subject: 'R3: three (#3)' };
+
+test('a revert names the merge commit or quotes its subject', () => {
+  const commits = [
+    { commit: 'd'.repeat(40), subject: 'Revert "R1: one (#1)"', body: '', date: '2026-10-02T00:00:00Z' },
+    { commit: 'e'.repeat(40), subject: 'fix', body: `This reverts commit ${B.commit}.`, date: '2026-11-02T00:00:00Z' },
+    { commit: 'f'.repeat(40), subject: 'R3: keep', body: '', date: '2026-12-02T00:00:00Z' },
+  ];
+  expect(revertsOf(A, commits)).toEqual(['d'.repeat(40)]);
+  expect(revertsOf(B, commits)).toEqual(['e'.repeat(40)]);
+  expect(revertsOf(C, commits)).toEqual([]);
+});
+
+const issue = (number: number, createdAt: string, labels: string[], body: string, closer: Inputs['issues'][number]['closer'] = null) =>
+  ({ number, title: `issue ${String(number)}`, body, createdAt, state: closer === null ? 'OPEN' as const : 'CLOSED' as const, labels, closer });
+
+test('an escape is a bug opened after the merge that names the unit or cites a line blamed to it', () => {
+  const issues = [
+    issue(10, '2026-09-30T00:00:00Z', ['bug'], 'R1 is wrong'), // before R1 merged: filed at triage
+    issue(11, '2026-10-05T00:00:00Z', ['bug'], 'R1 is wrong', { kind: 'pull', number: 20, mergeCommit: '1'.repeat(40) }),
+    issue(12, '2026-10-05T00:00:00Z', ['enhancement'], 'R1 could do more'),
+    issue(13, '2026-10-05T00:00:00Z', [], 'R1 again'),
+    issue(14, '2026-11-05T00:00:00Z', ['bug'], 'see packages/a.ts:3'),
+  ];
+  const blames = [{ issue: 14, path: 'packages/a.ts', line: 3, at: 'x', blamedTo: A.commit }];
+  const rows = escapesOf([A, B], issues, blames);
+  expect(rows.get('R1')).toEqual({
+    escapes: [{ issue: 11, by: 'names', open: false, closer: { kind: 'pull', number: 20, mergeCommit: '1'.repeat(40) } }, { issue: 14, by: 'line', open: true, closer: null }],
+    notClassed: [13],
+  });
+  expect(rows.get('R2')).toEqual({ escapes: [], notClassed: [] });
+});
+
+function inputs(units: Inputs['units']): Inputs {
+  return {
+    head: '9'.repeat(40),
+    cutoff: '2026-10-26T00:00:00Z',
+    units,
+    issues: [issue(11, '2026-10-05T00:00:00Z', ['bug'], 'R1 is wrong'), issue(15, '2026-12-05T00:00:00Z', ['bug'], 'R3 broke')],
+    blames: [],
+    runs: new Map(units.map((u) => [u.commit, [{ name: 'CI', conclusion: 'success' }]])),
+    commits: [],
+    triage: [readTriage('2026-10-01-R1-one-triage.md', TRIAGE)],
+    comments: [{ id: 7, issue: 463, createdAt: '2026-12-17T04:35:05Z', firstLine: 'Overnight: lane 2 stopped R5b.' }, { id: 8, issue: 1, createdAt: '2026-12-18T00:00:00Z', firstLine: 'Overnight: R9 is shipped.' }],
+    decisions: [{ file: 'R1.md', unit: 'R1', entries: 3 }, { file: 'R2.md', unit: 'R2', entries: 2 }],
+    reversals: reversalCandidates('docs/decisions/R2.md', '### D-R2-03: x\n\nReverses D-R2-01, at the maintainer\'s word.\n- **Reverse:** put D-R2-01 back.\n'),
+    judgments: emptyJudgments(),
+  };
+}
+
+test('running again on a later v2 adds the units merged since and moves nothing already counted', () => {
+  const before = count(inputs([A, B]));
+  const after = count(inputs([A, B, C]));
+  expect(after.units.slice(0, 2)).toEqual(before.units);
+  expect(after.units[2]?.id).toBe('R3');
+  expect(after.units[2]?.escapes.map((e) => e.issue)).toEqual([15]);
+  for (const key of before.escapeSample) expect(after.escapeSample).toContain(key);
+  expect(after.rejected).toEqual(before.rejected);
+});
+
+test('a judgment the script has no record for is listed and counted nowhere', () => {
+  const base = inputs([A, B]);
+  const judged = parseJudgments(JSON.stringify({
+    rereads: { '2026-10-01-R1-one-triage.md#codex-1': { holds: 'holds', reader: 'fresh session', commit: A.commit, reason: 'r' }, 'gone.md#codex-9': { holds: 'holds', reader: 'x', commit: A.commit, reason: 'r' } },
+    comments: { 7: { kind: 'question', outcome: 'as-recommended', evidence: 'docs/decisions/R5b.md:1' } },
+    reversals: {},
+    escapeChecks: {},
+  }));
+  const result = count({ ...base, judgments: judged });
+  expect(result.asked.comments.judged).toBe(1);
+  expect(result.asked.comments.unjudged).toEqual([8]);
+  expect(result.asked.comments.asRecommended).toBe(1);
+  expect(result.orphans).toEqual(['rereads: gone.md#codex-9']);
+  const reread = result.rejected.rereads.find((r) => r.key === '2026-10-01-R1-one-triage.md#codex-1');
+  expect(reread === undefined ? 'not picked' : reread.holds).toBe(result.rejected.sample.includes('2026-10-01-R1-one-triage.md#codex-1') ? 'holds' : 'not picked');
+  expect(result.asked.reversals.unjudged).toHaveLength(1);
+  const key = base.reversals[0]?.key ?? '';
+  const gate = { ...emptyJudgments(), reversals: { [key]: { by: 'maintainer-at-gate' as const, evidence: 'R2.md:3' } } };
+  const atGate = count({ ...base, judgments: gate });
+  expect(atGate.asked.reversals.atGate).toBe(1);
+  expect(atGate.asked.reversals.atGateAfterCutoff).toBe(1);
+  // The same reversal in a unit merged before the cutoff was not a decision made without asking.
+  const early = count({ ...base, cutoff: '2026-12-31T00:00:00Z', judgments: gate });
+  expect(early.asked.reversals.atGateAfterCutoff).toBe(0);
+});
+
+test('the judgments file refuses a value outside its classes', () => {
+  expect(() => parseJudgments(JSON.stringify({ rereads: { k: { holds: 'maybe', reader: 'x', commit: 'y', reason: 'z' } }, comments: {}, reversals: {}, escapeChecks: {} }))).toThrow(/rereads\.k\.holds/);
+  expect(() => parseJudgments('{}')).toThrow(/rereads/);
+});
+
+test('reversal candidates skip the Reverse line every entry carries, and entries are counted by heading', () => {
+  const text = '## D-R2-01: a\n- **Reverse:** a later entry that reverses D-R2-01 would say so.\n## D-R2-02: b\nThis supersedes D-R2-01.\n### D-R2-03: c\n';
+  expect(reversalCandidates('R2.md', text).map((c) => c.line)).toEqual([4]);
+  expect(decisionEntries('R2', text)).toBe(3);
+});
+
+test('the rendering is the same bytes for the same records', () => {
+  const result = count(inputs([A, B, C]));
+  expect(render(result)).toBe(render(count(inputs([A, B, C]))));
+  expect(render(result)).toContain('| R3 |');
+  expect(render(result)).not.toMatch(/github\.com/);
+});
+
+test('a tag names a unit only when the status file lists the id', () => {
+  const ids = statusIds('| ID | Unit |\n|---|---|\n| F1 | Spine |\n| <!-- F1 --> | | |\n| R13b | x |\n');
+  expect([...ids]).toEqual(['F1', 'R13b']);
+  expect(ids.has('TOOLING')).toBe(false);
+});
+
+test('a comment that closes an issue by hand names the unit or the pull request that fixed it', () => {
+  expect(closingNamed('Delivered by R44a: pull request #314, squash commit 7fa207d on `v2`, tagged `reviewed/R44a`.')).toBe('R44a');
+  expect(closingNamed('Fixed in R18 (D-R18-05): the deny-all test no longer scans.')).toBe('R18');
+  expect(closingNamed('Done in 9cb88b1, tagged reviewed/R89.')).toBe('R89');
+  expect(closingNamed('Closed: see #423 for the change.')).toBe('#423');
+  expect(closingNamed('Not planned.')).toBeNull();
+});
+
+===== scripts/merged-unit-counts/triage-table.ts =====
+/**
+ * Reads the finding table a triage record under `docs/reviews/` opens with.
+ * The records spell the first columns many ways, so the table is found by two
+ * columns every finding table has: `Verdict` and `Outcome`. A row it cannot
+ * read is listed with its line and is in no count.
+ */
+
+export type OutcomeClass = 'rejected' | 'rejected-in-part' | 'other';
+
+export interface TriageRow {
+  /** 1-based line of the row in the file. */
+  readonly line: number;
+  /** The row's first cell, as written. */
+  readonly finding: string;
+  readonly verdict: string;
+  readonly outcomeText: string;
+  readonly outcome: OutcomeClass;
+}
+
+export interface UnreadRow {
+  /** 0 when the file has no table to read at all. */
+  readonly line: number;
+  readonly reason: string;
+}
+
+export interface TriageTable {
+  readonly file: string;
+  /** From the file's name, `<date>-<id>-<slug>-triage.md`; null when the name holds none. */
+  readonly unit: string | null;
+  readonly rows: readonly TriageRow[];
+  readonly unread: readonly UnreadRow[];
+}
+
+const NAME = /^\d{4}-\d{2}-\d{2}-([A-Z][0-9]+[a-z]?)-/;
+
+/** Splits a Markdown table row; a pipe in a backtick span or escaped is text. */
+export function cells(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('|')) return null;
+  const out: string[] = [];
+  let current = '';
+  let inCode = false;
+  for (let i = 1; i < trimmed.length; i += 1) {
+    const ch = trimmed.charAt(i);
+    if (ch === '\\' && trimmed.charAt(i + 1) === '|') {
+      current += '|';
+      i += 1;
+    } else if (ch === '`') {
+      inCode = !inCode;
+      current += ch;
+    } else if (ch === '|' && !inCode) {
+      out.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim() !== '') out.push(current.trim());
+  return out;
+}
+
+export function outcomeClass(text: string): OutcomeClass {
+  const plain = text.replace(/[*_`]/g, '').trim();
+  if (/^reject(ed)?\b/i.test(plain)) return 'rejected';
+  if (/\breject(ed)?\b/i.test(plain)) return 'rejected-in-part';
+  return 'other';
+}
+
+export function readTriage(file: string, text: string): TriageTable {
+  const unit = NAME.exec(file)?.[1] ?? null;
+  const lines = text.split(/\r?\n/);
+  const rows: TriageRow[] = [];
+  const unread: UnreadRow[] = [];
+  let header = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const row = cells(lines[i] ?? '');
+    if (row === null) continue;
+    const verdict = row.findIndex((c) => /^verdict$/i.test(c));
+    const outcome = row.findIndex((c) => /^outcome$/i.test(c));
+    if (verdict >= 0 && outcome >= 0) {
+      header = i;
+      break;
+    }
+  }
+  if (header < 0) return { file, unit, rows, unread: [{ line: 0, reason: 'no table with a Verdict and an Outcome column' }] };
+  const head = cells(lines[header] ?? '') ?? [];
+  const verdictAt = head.findIndex((c) => /^verdict$/i.test(c));
+  const outcomeAt = head.findIndex((c) => /^outcome$/i.test(c));
+  // The line after the header is the rule; the table ends at the first line that is not a row.
+  for (let i = header + 2; i < lines.length; i += 1) {
+    const row = cells(lines[i] ?? '');
+    if (row === null) break;
+    if (row.length !== head.length) {
+      unread.push({ line: i + 1, reason: `the row has ${String(row.length)} cells, the header ${String(head.length)}` });
+      continue;
+    }
+    const outcomeText = row[outcomeAt] ?? '';
+    rows.push({ line: i + 1, finding: row[0] ?? '', verdict: row[verdictAt] ?? '', outcomeText, outcome: outcomeClass(outcomeText) });
+  }
+  return { file, unit, rows, unread };
+}
+
+=== BUNDLE END === dffae3c5cf2d148aad4588428405d6c2
