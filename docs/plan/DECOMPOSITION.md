@@ -8011,7 +8011,9 @@ What the unit delivers:
   rejected findings that hold.
 - **What was asked and what was not.** For every comment starting
   `Overnight unit run stopped`, whether the maintainer's answer was the
-  recommendation it carried. For the decisions a unit recorded without
+  recommendation it carried. (Only three comments use that phrase; the lanes
+  write the same stops as `Overnight:`, so R124 reads every comment starting
+  `Overnight`, D-R124-01.) For the decisions a unit recorded without
   asking, how many the maintainer reversed at the merge gate, where the
   record shows it; the unit says what the record cannot show.
 

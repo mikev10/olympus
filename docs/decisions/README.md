@@ -334,7 +334,7 @@ Units, in the decomposition's order:
 <!-- R121 -->
 <!-- R122 -->
 <!-- R123 -->
-- [R124.md](R124.md): D-R124-01: what R124 builds, and what proves it done
+- [R124.md](R124.md): D-R124-01: what R124 builds, and what proves it done<br>D-R124-02: what was shown failing, and two corrections found by the first run
 <!-- R124 -->
 <!-- R125 -->
 - [R126.md](R126.md): D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b
