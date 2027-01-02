@@ -135,7 +135,9 @@ export const REFUSED_AT_ADMISSION: LocalAssertion = runtime({
     if (reviewFamiliesRefusal(panelled, { reviewer: await seatDriver('seat-one@1', 'other-family'), panel: [await seatDriver('seat-two@1', 'third-family')] }, ['reviewer' as RoleId]) !== undefined) {
       throw new Error('I5 control: a panel whose seats the list allows was refused by the list');
     }
-    // On the line, the same later seat is refused at admission.
+    // On the line, the same later seat is refused at admission. The panel's own check is made first and refuses it, since
+    // validation holds every panel family inside the list; the list's call at create is shown by the one-reviewer cases
+    // above, and its check of a later seat by the direct call (gemini-2).
     await listRun('r101-i5-admission-seat-two-', panelled, await seatDriver('seat-one@1', 'other-family'), async ({ rig, vault, outcome, calls, provisioned }) => {
       if (!policyRefused(outcome, ['seat 2'])) throw new Error(`I5: a later panel seat of a family outside the list was admitted: ${JSON.stringify(outcome)}`);
       if (calls() > 0 || provisioned() > 0) throw new Error('I5: a run refused for a later seat called a model or provisioned a sandbox');
