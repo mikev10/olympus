@@ -639,7 +639,7 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
  * written, for the parser to refuse, and so is every file on a base that
  * gave the runtime no fact.
  */
-function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
+export function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
   // Nothing derived, nothing written over: the drafter's bytes are the part, as they were before the runtime read any fact.
   if (facts.framework === null && facts.testCommand === null && facts.testDirectory === null) return file;
   const drafted = jsonOf(file);

@@ -130,6 +130,20 @@ describe('the run lifecycle over HTTP', () => {
     expect(await call('POST', '/runs', { ...createBody(), workspace: 'relative' })).toMatchObject({ status: 400 });
   });
 
+  test('a spec named as an earlier run is { from: <run id> } and nothing beside it; one the Vault does not hold is refused as a request, naming it (R74)', async () => {
+    await serve();
+    const { specParts: _parts, ...named } = ARTIFACTS;
+    const naming = (spec: unknown): Record<string, unknown> => createBody({ artifacts: { ...named, spec } });
+    for (const spec of [{ from: 'run-a', also: 1 }, { from: 7 }, {}]) {
+      expect(await call('POST', '/runs', naming(spec)), JSON.stringify(spec)).toMatchObject({ status: 400, body: { error: 'bad-request' } });
+    }
+    const res = await call('POST', '/runs', naming({ from: 'run-elsewhere' }));
+    expect(res).toMatchObject({
+      status: 400,
+      body: { error: 'refused', refusal: { reason: 'invalid-request', problems: [{ path: 'artifacts.spec.from', code: 'unknown-run', message: 'run run-elsewhere is not a run this Vault holds' }] } },
+    });
+  });
+
   test('a policy file the loader refuses refuses every create, naming why', async () => {
     await serve();
     await writeFile(`${workspace}.policy.yaml`, 'a: &x [1]\nb: *x\n');

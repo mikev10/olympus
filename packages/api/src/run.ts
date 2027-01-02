@@ -78,7 +78,7 @@ import { adapterAdmission, buildAdapterSet, dependencyTrees, isDependencyTree, m
 import { compileRoles, readRepoInstructions, type RepoInstructionRefusal, type RoleFileRefusal } from '@olympus-ai/compiler';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
-import type { BaseRunRecord, AdmissionRecord, AdmissionRefusal, AdmittedArtifact, RecordedHeldBy, RecordedReadiness, RecordedScanLevel, AdmittedGraph, AdmittedManifest, AdmittedPlan, AdmittedSet, AttemptFailure, CriticRecord, EnforcementDecision, DraftLockRecord, DraftRecord, EvidenceBundle, IntakeEntry, IntentRecord, ResumeRefusal, RubricRecord, RubricVersion, Vault } from '@olympus-ai/vault';
+import type { BaseRunRecord, AdmissionRecord, AdmissionRefusal, AdmittedArtifact, RecordedHeldBy, RecordedReadiness, RecordedScanLevel, AdmittedGraph, AdmittedManifest, AdmittedPlan, AdmittedSet, AdmittedSpec, AttemptFailure, CriticRecord, EnforcementDecision, DraftLockRecord, DraftRecord, EvidenceBundle, IntakeEntry, IntentRecord, ResumeRefusal, RubricRecord, RubricVersion, Vault } from '@olympus-ai/vault';
 import { criticFindingsOf, repoInstructionsProblem } from '@olympus-ai/vault';
 import { resolveCommit, type ReadinessCeiling } from '@olympus-ai/readiness';
 import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost, type WorstCaseTask } from './cost.js';
@@ -97,6 +97,7 @@ import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './s
 import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, reviewSeatsOf, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
 import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
+import { movedStackProblems, readCarriedSpec, type CarriedFrom, type CarriedRead } from './carried-spec.js';
 import { suiteBindingProblems } from './verification.js';
 import { panelDriver, panelRefusal, panelsUncombined, reviewDriverOf } from './panel.js';
 import { propertyAdmissionProblems } from './property.js';
@@ -159,10 +160,12 @@ export interface ComponentGraph {
  * Workspace-relative paths. Each is hashed at admission and locked by its
  * station: `spec`, then `test-design` (tests and manifests), then `plan`
  * (graph). The spec and the acceptance tests may instead be `'draft'`: the
- * run drafts them on the line, and locks what is approved (R19).
+ * run drafts them on the line, and locks what is approved (R19). The spec
+ * may instead name an earlier run, `{ from }`, whose spec a person approved:
+ * it is carried byte for byte, with its parts, and locked at `spec` (R74).
  */
 export interface RequestedArtifacts {
-  readonly spec: readonly string[] | 'draft';
+  readonly spec: readonly string[] | 'draft' | CarriedFrom;
   readonly acceptanceTests: readonly string[] | 'draft';
   /**
    * JSON: `{ "checks": CheckSpec[] }`, the acceptance tests' checks beside the
@@ -623,15 +626,16 @@ async function readArtifacts(workspace: string, named: readonly NamedArtifact[])
  * reads, from the same bytes. A drafted artifact is recorded as drafted and
  * read nothing (R19).
  */
-async function admitArtifacts(req: RunRequest, planning: Policy['planning'], reviewSeats: number): Promise<{ ok: true; admitted: Admitted } | { ok: false; problems: RequestProblem[] }> {
+async function admitArtifacts(req: RunRequest, planning: Policy['planning'], reviewSeats: number, carried: CarriedRead | null): Promise<{ ok: true; admitted: Admitted } | { ok: false; problems: RequestProblem[] }> {
   // A drafted graph is read nothing here: it does not exist yet, and what admission checks instead is its bound (A-R5a-01).
   const graphDrafted = req.artifacts.taskGraph === 'draft';
   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
   // Every file the request names, in the order it names them; only the files admission parses keep their bytes (R103).
+  // A carried spec names no file: its bytes were read from the Vault, never from the workspace (R74).
   const named: NamedArtifact[] = [];
   for (const list of ['spec', 'acceptanceTests'] as const) {
-    const paths = req.artifacts[list];
-    if (paths !== 'draft') paths.forEach((path, i) => named.push({ at: `artifacts.${list}[${String(i)}]`, path, parsed: false }));
+    const paths: unknown = req.artifacts[list];
+    if (Array.isArray(paths)) (paths as readonly string[]).forEach((path, i) => named.push({ at: `artifacts.${list}[${String(i)}]`, path, parsed: false }));
   }
   const parsed = (at: string, path: string | undefined): void => {
     if (path !== undefined) named.push({ at, path, parsed: true });
@@ -654,24 +658,24 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning'], rev
     return entry === undefined || bytes === null ? undefined : { admitted: entry.admitted, bytes };
   };
   const setOf = (list: 'spec' | 'acceptanceTests'): AdmittedArtifact[] | 'drafted' => {
-    const paths = req.artifacts[list];
-    if (paths === 'draft') return 'drafted';
+    const paths: unknown = req.artifacts[list];
+    if (!Array.isArray(paths)) return 'drafted';
     return paths.flatMap((_, i) => {
       const entry = read.files.get(`artifacts.${list}[${String(i)}]`);
       return entry === undefined ? [] : [entry.admitted];
     });
   };
   const problems: RequestProblem[] = [];
-  const spec = setOf('spec');
   const tests = setOf('acceptanceTests');
   const manifestFile = file('artifacts.verificationManifest');
   const graphFile = file('artifacts.taskGraph');
   const acceptanceFile = file('artifacts.acceptanceManifest');
   const planPath = req.artifacts.observationPlan;
   const planFile = file('artifacts.observationPlan');
-  const securityFile = file('artifacts.specParts.security');
-  const requirementsFile = file('artifacts.specParts.runRequirements');
-  const questionsFile = file('artifacts.specParts.questions');
+  // A carried spec's parts are the ones its earlier run's lock named, parsed below as a supplied spec's are (R74).
+  const securityFile = carried === null ? file('artifacts.specParts.security') : carried.security;
+  const requirementsFile = carried === null ? file('artifacts.specParts.runRequirements') : carried.runRequirements;
+  const questionsFile = carried === null ? file('artifacts.specParts.questions') : carried.questions;
   if (manifestFile === undefined || (graphFile === undefined && !graphDrafted)) return { ok: false, problems };
 
   const securityPart = parsedPart(securityFile, 'artifacts.specParts.security', 'security part', parseSecurityPart, problems);
@@ -724,11 +728,14 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning'], rev
 
   const set = (files: AdmittedArtifact[] | 'drafted'): AdmittedSet => (files === 'drafted' ? { source: 'drafted' } : { source: 'supplied', files });
   const acceptanceManifest: AdmittedManifest = tests === 'drafted' ? { source: 'drafted' } : acceptanceFile === undefined ? { source: 'none' } : { source: 'supplied', file: acceptanceFile.admitted };
+  const admittedSpec: AdmittedSpec = carried === null
+    ? set(setOf('spec'))
+    : { source: 'carried', from: carried.from, lockSha256: carried.lockSha256, draft: carried.draft, files: [carried.spec.admitted] };
   return {
     ok: true,
     admitted: {
       artifacts: {
-        spec: set(spec),
+        spec: admittedSpec,
         acceptanceTests: set(tests),
         acceptanceManifest,
         verificationManifest: manifestFile.admitted,
@@ -741,7 +748,7 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning'], rev
       checks: [...manifest.checks, ...acceptanceChecks],
       securityPart,
       requirements,
-      drafted: { spec: spec === 'drafted', 'test-design': tests === 'drafted', plan: graphDrafted },
+      drafted: { spec: admittedSpec.source === 'drafted', 'test-design': tests === 'drafted', plan: graphDrafted },
     },
   };
 }
@@ -816,6 +823,12 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The earlier run a request's spec names, or null where it names files or `'draft'` (R74). `requestProblems` held its shape. */
+function carriedFrom(spec: RequestedArtifacts['spec']): RunId | null {
+  // requestProblems held it to the run id rule, so it is one the Vault can name (R74).
+  return isRecord(spec) && typeof spec.from === 'string' ? (spec.from as RunId) : null;
+}
+
 const BUG_FIX_PARTS = ['steps', 'actual', 'expected'] as const;
 
 /**
@@ -828,7 +841,7 @@ const BUG_FIX_PARTS = ['steps', 'actual', 'expected'] as const;
 function bugFixProblems(req: RunRequest): RequestProblem[] {
   const problems: RequestProblem[] = [];
   if (req.artifacts.spec !== 'draft') {
-    problems.push({ path: 'artifacts.spec', code: 'supplied', message: "a bug-fix run drafts its spec from the intent's parts; a supplied spec is refused" });
+    problems.push({ path: 'artifacts.spec', code: 'supplied', message: "a bug-fix run drafts its spec from the intent's parts; a supplied or carried spec is refused" });
   }
   if (req.artifacts.acceptanceTests !== 'draft') {
     problems.push({ path: 'artifacts.acceptanceTests', code: 'supplied', message: 'a bug-fix run drafts its acceptance tests from the locked spec alone; supplied tests are refused' });
@@ -1183,12 +1196,15 @@ function admittedEntries(artifacts: unknown): AdmittedArtifact[] {
  * nothing more is written; admission discards the base on any problem this
  * returns, so a refused request leaves no base behind (R103, D-R103-06).
  */
-async function overlayArtifacts(base: string, workspace: string, artifacts: unknown): Promise<RequestProblem[]> {
+async function overlayArtifacts(base: string, workspace: string, artifacts: unknown, carried: ReadonlyMap<string, Uint8Array> = new Map()): Promise<RequestProblem[]> {
   const problems: RequestProblem[] = [];
   for (const artifact of admittedEntries(artifacts)) {
+    // A carried file's bytes are the ones admission read from the earlier run's draft record and hashed; nothing of it
+    // is in the workspace, and nothing there is read for it (R74). Every other file is read and checked as before.
+    const own = carried.get(artifact.path);
     // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
-    const read = await readWorkspaceFile(workspace, artifact.path);
-    const bytes = read.ok ? read.bytes : null;
+    const read = own === undefined ? await readWorkspaceFile(workspace, artifact.path) : null;
+    const bytes = own ?? (read?.ok === true ? read.bytes : null);
     if (bytes === null || sha256(bytes) !== artifact.sha256) {
       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
       continue;
@@ -1516,7 +1532,16 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
       refusal: { ok: false, reason: 'capability-missing', detail: 'the run drafts its task graph and the policy grants no planning: it names neither how many build tasks a drafted graph may hold nor the roles it may seat them under' },
     };
   }
-  const admitted = await admitArtifacts(req, policy.policy.planning, reviewSeatsOf(policy.policy));
+  // A carried spec is read from the earlier run's records before anything else of the request is read, and every
+  // check of it is the Vault's alone, so a refusal here comes before a base is taken (R74, A-R74-02).
+  const from = carriedFrom(req.artifacts.spec);
+  let carried: CarriedRead | null = null;
+  if (from !== null) {
+    const read = await readCarriedSpec(req.components.vault, req.runId, from);
+    if (!read.ok) return { ok: false, reason: 'invalid-request', problems: read.problems };
+    carried = read.carried;
+  }
+  const admitted = await admitArtifacts(req, policy.policy.planning, reviewSeatsOf(policy.policy), carried);
   if (!admitted.ok) return { ok: false, reason: 'invalid-request', problems: admitted.problems };
   // What every read of the graph is made over: the graph, or the bound of one not drafted yet (D-A-GD-02).
   const named = seatedRolesOf(admitted.admitted.graph, admitted.admitted.bound);
@@ -1537,7 +1562,8 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
   if (declared.length > 0) return { ok: false, reason: 'invalid-request', problems: declared };
   // The directory this run's drafts are named under. Nothing is written into the working copy (R63); one that already
   // holds the directory holds another run's files under this run's name, which a person would take for this run's.
-  if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
+  // A carried spec is written there too (R74).
+  if ((drafted.length > 0 || carried !== null) && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
   }
   const capability = capabilityRefusalFor(req.components, drafted, reviewSeatsOf(policy.policy));
@@ -1633,9 +1659,24 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
     const got = await readBase(what, read);
     return got.ok ? got : { ok: false, refusal: await withoutBase(got.refusal) };
   };
+  if (carried !== null) {
+    // Before the overlay, which writes the carried spec there: a base commit that already holds the directory holds
+    // files under this run's name that are not the spec a person approved (R74, check 8).
+    const held = await fromBase('look for the directory its carried spec is written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
+    if (!held.ok) return held.refusal;
+    if (held.value) {
+      return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's carried spec is written` }] });
+    }
+    // The run requirements were approved over the earlier run's base; a base whose stack has moved since gets a fresh draft (R74, check 9, decision 2).
+    const moved = await fromBase('derive its stack facts', () => movedStackProblems(basePath(workspaces, req.runId), carried));
+    if (!moved.ok) return moved.refusal;
+    if (moved.value.length > 0) return withoutBase({ ok: false, reason: 'invalid-request', problems: moved.value });
+  }
   // The admitted artifacts join the base with the bytes admission hashed: the run is judged by them, and a check
   // runs the acceptance tests over trees built from the base. A committed one must be those bytes (D-R36a-10).
-  const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts));
+  // A carried spec's bytes are the ones admission read from the Vault and hashed, never read from the workspace (R74).
+  const carriedBytes = new Map((carried === null ? [] : [carried.spec, carried.security, carried.runRequirements, carried.questions]).map((f) => [f.admitted.path, f.bytes] as const));
+  const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts, carriedBytes));
   if (!overlay.ok) return overlay.refusal;
   const overlaid = overlay.value;
   if (overlaid.length > 0) {
@@ -1655,7 +1696,8 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
   baseTreeSha256 = digest.value;
   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).
   // Read strictly: a base holding a file or a link where the directory would be is refused, not read as clear (R104, gemini-1).
-  const drafts = drafted.length === 0 ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
+  // A carried spec's base was looked at before the overlay wrote the spec there, and holds it now by design (R74).
+  const drafts = drafted.length === 0 || carried !== null ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
   if (drafts !== null && !drafts.ok) return drafts.refusal;
   if (drafts?.ok === true && drafts.value) {
     return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] });
@@ -1880,7 +1922,16 @@ function recordArtifacts(artifacts: unknown): AdmissionRecord['artifacts'] | und
     }
     return undefined;
   })(artifacts.observationPlan);
-  const spec = set(artifacts.spec);
+  // A spec carried from an earlier run names it, the hash of its lock, the draft, and the file as admitted (A-R74-02).
+  const carried = ((value: unknown): AdmittedSpec | undefined => {
+    if (!isRecordLike(value) || value.source !== 'carried') return undefined;
+    const { from, lockSha256, draft, files } = value;
+    if (typeof from !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(from) || typeof lockSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(lockSha256)) return undefined;
+    if (!isRecordLike(draft) || typeof draft.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(draft.sha256) || typeof draft.attempt !== 'number' || !Number.isSafeInteger(draft.attempt) || draft.attempt < 1) return undefined;
+    if (!Array.isArray(files) || files.length === 0 || !files.every(isAdmittedArtifact)) return undefined;
+    return { source: 'carried', from: from as RunId, lockSha256, draft: { sha256: draft.sha256, attempt: draft.attempt }, files };
+  })(artifacts.spec);
+  const spec: AdmittedSpec | undefined = carried ?? set(artifacts.spec);
   const tests = set(artifacts.acceptanceTests);
   const parts = artifacts.specParts;
   if (spec === undefined || tests === undefined || manifest === undefined || observationPlan === undefined || !isRecordLike(parts)) return undefined;
@@ -1909,10 +1960,29 @@ function recordArtifacts(artifacts: unknown): AdmissionRecord['artifacts'] | und
   };
 }
 
-/** The line's artifacts as admitted: supplied ones as they are, drafted ones empty until locked (R19). */
+/**
+ * The spec files the line locks at `spec` from admission: a supplied or a
+ * carried spec's, as admitted; none for a drafted one, whose lock writes
+ * them (R19, R74). A source this does not handle does not compile.
+ */
+function specFiles(spec: AdmittedSpec): readonly AdmittedArtifact[] {
+  switch (spec.source) {
+    case 'supplied':
+    case 'carried':
+      return spec.files;
+    case 'drafted':
+      return [];
+    default: {
+      const unhandled: never = spec;
+      throw new Error(`admission: a spec source this runtime does not read: ${JSON.stringify(unhandled)}`);
+    }
+  }
+}
+
+/** The line's artifacts as admitted: supplied and carried ones as they are, drafted ones empty until locked (R19, R74). */
 export function lineArtifactsOf(artifacts: AdmissionRecord['artifacts']): LineArtifacts {
   return {
-    spec: artifacts.spec.source === 'supplied' ? artifacts.spec.files : [],
+    spec: specFiles(artifacts.spec),
     acceptanceTests: artifacts.acceptanceTests.source === 'supplied' ? artifacts.acceptanceTests.files : [],
     acceptanceManifest: artifacts.acceptanceManifest.source === 'supplied' ? artifacts.acceptanceManifest.file : null,
     observationPlan: artifacts.observationPlan?.source === 'supplied' ? artifacts.observationPlan.file : null,

@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AdmissionOutcome, BuiltGraph, CheckReader, DraftingDrivers, RunOutcome, RunRequest } from '@olympus-ai/api';
+import type { AdmissionOutcome, BuiltGraph, CheckReader, DraftingDrivers, Integrator, RunOutcome, RunRequest } from '@olympus-ai/api';
 import type {
   ApprovalKey,
   AutonomyLevel,
@@ -223,6 +223,8 @@ export interface Seats {
   /** The build and review drivers, where the assertion reads their requests; the rig's own stub where none is given (R16). */
   readonly builder?: Driver;
   readonly reviewer?: Driver;
+  /** What merges the run's change at `integrate`, where the assertion follows a run to its merge (R74); none where omitted. */
+  readonly integrator?: Integrator;
 }
 
 export interface DraftingRig {
@@ -294,7 +296,7 @@ export async function drafting(rig: LineRig, seats: Seats = {}): Promise<Draftin
     planCritic: await seat({ ...criticSeat, act: critic('plan') }),
   };
   const components = async (): Promise<BuiltGraph> => rig.components({
-    sandbox, drafting: drivers, ...(seats.checks === undefined ? {} : { checks: seats.checks }), ...(seats.builder === undefined ? {} : { driver: seats.builder }), ...(seats.reviewer === undefined ? {} : { reviewer: seats.reviewer }),
+    sandbox, drafting: drivers, ...(seats.checks === undefined ? {} : { checks: seats.checks }), ...(seats.builder === undefined ? {} : { driver: seats.builder }), ...(seats.reviewer === undefined ? {} : { reviewer: seats.reviewer }), ...(seats.integrator === undefined ? {} : { integrator: seats.integrator }),
   }, seats.work === false ? { work: false } : {});
   const request = async (overrides: Partial<RunRequest> = {}): Promise<RunRequest> => {
     const artifacts = overrides.artifacts ?? artifactsFor(true, false);

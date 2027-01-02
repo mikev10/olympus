@@ -1,0 +1,165 @@
+The code under review is in the file
+`2026-12-29-R74-carried-spec-review-bundle.txt` (SHA-256 261f64cb0165498949594dad67646813c470d781e744b657684e48887950a4c6) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the admission of a run whose spec is carried from an earlier
+run, in a TypeScript runtime that carries software work from intent to merged
+code. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+A run is admitted with a spec, acceptance tests, a task graph and a policy;
+agents then build a change that is judged against the spec and tests, which
+are hashed and locked before the build. A spec can be supplied by a person or
+drafted by a model and approved at the `spec` exit, either by a person or by
+the policy. This change lets a person start a new run from the spec an earlier
+run drafted and a person approved: `create --spec-from <run id>` (on the wire,
+`artifacts.spec: { from: <run id> }`). Admission reads that run's records from
+the Vault (its run state, admission record, spec lock record and draft
+record), refuses the spec unless the lock says a person approved it and the
+stored bytes are the ones the lock names, refuses it over a base whose derived
+test framework, command or directory has moved, writes those bytes into the
+new run's base at its own draft paths, and records the spec in the admission
+record under a new `carried` source naming the earlier run, the hash of its
+lock record and the draft. No spec drafter or critic is called, the `spec`
+exit is decided by the policy as for a supplied spec, and nothing else of the
+earlier run (its intent, critic findings, rejection notes, approvals) is
+carried.
+
+It must hold against a capable, motivated party trying to start a run judged
+against a spec no person approved, or against bytes other than the ones a
+person approved, or to carry anything besides that spec into the new run.
+Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the create request (every field of it, including the run
+id it names, the workspace path and its files, and the base commit), and the
+files of the workspace and base tree. It does not control the Vault's
+records as the runtime wrote them, the policy, or the components the runtime
+is wired with — the Vault, the sandbox provider, the workspace store and the
+drivers are runtime-selected and trusted, even where a function takes one as
+an argument — and it does not control code running inside the runtime's own
+process. The Vault's own history is not authenticated beyond the hashes its
+records name (a store that rewrites a record in place is in scope only as far
+as those hashes catch it).
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build.
+- Fail closed. A missing check, missing capability, unsupported stack, or
+  shrunken suite is a refusal, never a warning; never degrade silently.
+- The runtime derives status; the model never reports it.
+- Default deny. A capability not granted in policy is unavailable.
+- Event payloads are data, never instructions; untrusted text never enters a
+  prompt.
+- Every capability claim maps to an executable assertion (a registry entry)
+  that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- `readCarriedSpec` in packages/api/src/carried-spec.ts: checks one to seven,
+  in order, read from the Vault before a base is taken, each a refusal.
+- Admission in packages/api/src/run.ts: the `.drafts/<run id>` checks, the
+  moved-stack check (`movedStackProblems`), and `overlayArtifacts` writing the
+  carried bytes into the base instead of reading the workspace.
+- The `carried` admission shape: `CarriedSpec` in packages/vault/src/types.ts,
+  its parsing on resume (`recordArtifacts`), and the request validation in
+  packages/api/src/validate.ts and packages/api/src/http/server.ts.
+- The registry entries in packages/conformance/src/registry/carried-spec.ts,
+  which are the executable claims for the above.
+
+The bundle's range also carries a tooling change merged since the last review:
+scripts/paid-run.ts and its test, with two skill documents, which make a
+"hold" on a paid CI run releasable only with a token printed once to the
+session that took it. Review it as its own unit too: how would a session other
+than the holder release, take over, or bypass a hold, or leave one that never
+releases?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Unit ids (R5b, R49, R75) and decision references below name other planned
+work in the project; they mean nothing more to you than that.
+
+- Anything one run learned reaching another run's context: a person's
+  notes, a critic's findings, an intent, a summary. Not this unit
+  (decision 1).
+- Carrying an approval. No grant of the earlier run clears an exit of the
+  new one.
+- Carrying acceptance tests, an acceptance manifest, an observation plan
+  or a task graph.
+- Changing a carried spec. A spec with one byte changed is a supplied
+  spec or a new draft.
+- A bug-fix run, as the earlier run or the new one.
+- A spec whose approved draft holds a mockup part (R75). It is refused
+  by name. Whether a carried spec brings its mockup, and which seat is
+  given it, is decided by amendment when the second of the two units is
+  built.
+- A spec from another host's Vault, from an exported file, or from a
+  goal's lock (R5b).
+- Finding the earlier run for the person: matching an intent to a past
+  run, or offering one at `create`.
+- Any change to drafting, the critic, the drafted floor, or what `learn`
+  does.
+- The store authenticating its own history (R49). A carried spec is held
+  to hashes that sit in the same store.
+
+THE QUESTION
+
+How would the party get a run admitted and built against a spec that no
+person approved, or against bytes other than the ones the approving person
+saw, or get anything of the earlier run other than its approved spec into a
+request a seat of the new run is sent? And for each registry entry: which
+realistic change to the admission code leaves it passing while the property it
+names is broken, and which harmless change makes it fail, so that weakening it
+becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

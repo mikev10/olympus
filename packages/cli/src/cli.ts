@@ -13,6 +13,9 @@ import { parseArgs, parseEnv } from 'node:util';
 import type { ApproveBody, CreateRunBody, DismissBody, ErrorBody, RejectBody, TelemetryExport } from '@olympus-ai/api';
 import { draftLines, isDraftView } from './draft.js';
 
+/** The run id a carried spec names, as the request types it (R74). */
+type CarriedRunId = Extract<CreateRunBody['artifacts']['spec'], { readonly from: unknown }>['from'];
+
 export interface CliIo {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly fetch: typeof fetch;
@@ -55,7 +58,8 @@ export const COMMANDS: readonly Command[] = [
       workspace: { type: 'string', value: '<abs path>', help: 'required: the host\'s FACTORY_REPOSITORY, as an absolute path' },
       'base-commit': { type: 'string', value: '<sha>', help: 'required: the commit the run starts from, as a full sha' },
       level: { type: 'string', value: '<0-3>', help: 'required: the autonomy level asked for; more than policy allows is refused' },
-      spec: { type: 'string', multiple: true, value: '<path>', help: 'a spec file, relative to the workspace; repeatable; or --draft-spec' },
+      spec: { type: 'string', multiple: true, value: '<path>', help: 'a spec file, relative to the workspace; repeatable; or --draft-spec, or --spec-from' },
+      'spec-from': { type: 'string', value: '<run id>', help: 'carry the spec a person approved in an earlier run, with its parts, instead of naming or drafting one; takes no --intent' },
       tests: { type: 'string', multiple: true, value: '<path>', help: 'an acceptance-test file, relative to the workspace; repeatable; or --draft-tests' },
       manifest: { type: 'string', value: '<path>', help: 'required: the verification manifest, the checks the runtime runs' },
       graph: { type: 'string', value: '<path>', help: 'the task graph; required unless --draft-plan' },
@@ -325,6 +329,10 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
   const tests = strs(values, 'tests');
   // A drafted artifact is drafted on the line instead of named here (R19); naming both is a contradiction.
   if (bool(values, 'draft-spec') && spec !== undefined) throw new UsageError('--draft-spec and --spec name the spec twice');
+  // A carried spec is an earlier run's, approved by a person there (R74); naming it beside another spec names it twice.
+  const from = str(values, 'spec-from');
+  if (from !== undefined && spec !== undefined) throw new UsageError('--spec-from and --spec name the spec twice');
+  if (from !== undefined && bool(values, 'draft-spec')) throw new UsageError('--spec-from and --draft-spec name the spec twice');
   if (bool(values, 'draft-tests') && tests !== undefined) throw new UsageError('--draft-tests and --tests name the acceptance tests twice');
   if (bool(values, 'draft-plan') && str(values, 'graph') !== undefined) throw new UsageError('--draft-plan and --graph name the task graph twice');
   const security = str(values, 'security-part');
@@ -342,7 +350,7 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
     baseCommit: required(str(values, 'base-commit'), '--base-commit'),
     requestedLevel: level(str(values, 'level')),
     artifacts: {
-      spec: bool(values, 'draft-spec') ? 'draft' : (spec ?? []),
+      spec: from !== undefined ? { from: from as CarriedRunId } : bool(values, 'draft-spec') ? 'draft' : (spec ?? []),
       acceptanceTests: bool(values, 'draft-tests') ? 'draft' : (tests ?? []),
       verificationManifest: required(str(values, 'manifest'), '--manifest'),
       // A drafted graph is drafted at `plan`, within the policy's planning grant (R5a).

@@ -241,7 +241,7 @@ Units, in the decomposition's order:
 <!-- R72 -->
 - [R73.md](R73.md): A-R73-01: what R73 builds, and what proves it done
 <!-- R73 -->
-- [R74.md](R74.md): A-R74-01: what R74 builds, and what proves it done
+- [R74.md](R74.md): A-R74-01: what R74 builds, and what proves it done<br>Unit: boundary, assumptions, and where it stops
 <!-- R74 -->
 - [R75.md](R75.md): A-R75-01: what R75 builds, and what proves it done
 <!-- R75 -->
